@@ -41,7 +41,13 @@ export default function EnhancedSignalPage({ user, onLogout, setPage }: { user: 
               </div>
               <span>{checks.decision_status === "QUALIFIED" ? "All hard gates and execution quality factors passed." : checks.decision_status === "WAIT" ? "Context is viable, but execution confirmation is still incomplete." : "A hard invalidation condition failed. No trade is permitted."}</span>
             </div>
-            <div className="enhanced-quality"><strong>{Math.round(checks.quality_score * 100)}/100</strong><span>setup quality</span></div>
+            <div className="enhanced-metrics">
+              <div className="enhanced-quality"><strong>{Math.round(checks.quality_score * 100)}/100</strong><span>setup quality</span></div>
+              <div className={"enhanced-readiness " + (checks.hard_gate_passed ? "passed" : "blocked")}>
+                <strong>{checks.hard_gate_passed ? "PASS" : "BLOCKED"}</strong>
+                <span>hard-gate status</span>
+              </div>
+            </div>
           </div>
           <div className="enhanced-levels"><div><span>Entry</span><strong>{formatPrice(signal.entry_price)}</strong></div><div><span>Stop</span><strong>{formatPrice(signal.stop_loss)}</strong></div><div><span>Target</span><strong>{formatPrice(signal.take_profit)}</strong></div><div><span>RR</span><strong>{signal.risk_reward == null ? "—" : signal.risk_reward.toFixed(2) + ":1"}</strong></div></div>
           <div className="enhanced-next-confirmation"><strong>Next confirmation required</strong><span>{checks.next_confirmation}</span></div>

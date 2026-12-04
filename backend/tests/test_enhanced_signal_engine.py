@@ -4,9 +4,11 @@ import pytest
 
 from app.services.enhanced_signal_engine import (
     MINIMUM_RR,
+    _decision_status,
     _direction_from_structure,
     _next_confirmation,
     _path_clear,
+    _quality_score,
 )
 
 
@@ -90,3 +92,80 @@ def test_hard_failure_produces_no_trade_confirmation():
 
 def test_qualified_requires_no_remaining_confirmation():
     assert _next_confirmation("QUALIFIED", (), ()).startswith("No additional confirmation")
+
+
+
+def test_setup_quality_is_independent_of_blocked_target_path():
+    checks = {
+        "htf_aligned": True,
+        "setup_structure_aligned": True,
+        "valid_poi": True,
+        "premium_discount_valid": True,
+        "liquidity_sweep_confirmed": True,
+        "displacement_confirmed": True,
+        "micro_structure_confirmed": True,
+        "entry_location_valid": True,
+        "opposing_liquidity_target": True,
+        "path_to_target_clear": False,
+        "minimum_rr_met": True,
+    }
+
+    assert _quality_score(checks) == pytest.approx(1.0)
+
+
+def test_perfect_quality_score_cannot_override_failed_hard_gate():
+    checks = {
+        "htf_aligned": True,
+        "setup_structure_aligned": True,
+        "valid_poi": True,
+        "premium_discount_valid": True,
+        "liquidity_sweep_confirmed": True,
+        "displacement_confirmed": True,
+        "micro_structure_confirmed": True,
+        "entry_location_valid": True,
+        "opposing_liquidity_target": True,
+        "path_to_target_clear": False,
+        "minimum_rr_met": True,
+    }
+    quality_score = _quality_score(checks)
+    hard_gate_failures = ("path_to_target_clear",)
+
+    assert quality_score == pytest.approx(1.0)
+    assert _decision_status(hard_gate_failures, ()) == "NO_TRADE"
+
+
+def test_quality_factor_failure_waits_only_when_all_hard_gates_pass():
+    assert _decision_status((), ("displacement_confirmed",)) == "WAIT"
+
+
+def test_decision_qualifies_only_when_all_gate_groups_pass():
+    assert _decision_status((), ()) == "QUALIFIED"
+
+
+@pytest.mark.parametrize(
+    "failed_gate",
+    (
+        "path_to_target_clear",
+        "opposing_liquidity_target",
+        "minimum_rr_met",
+        "structural_stop_valid",
+        "session_valid",
+        "volatility_valid",
+        "news_filter_passed",
+        "risk_per_trade_policy",
+    ),
+)
+def test_every_failed_hard_gate_overrides_perfect_setup_quality(failed_gate):
+    checks = {
+        "htf_aligned": True,
+        "setup_structure_aligned": True,
+        "valid_poi": True,
+        "premium_discount_valid": True,
+        "liquidity_sweep_confirmed": True,
+        "displacement_confirmed": True,
+        "micro_structure_confirmed": True,
+        "entry_location_valid": True,
+    }
+
+    assert _quality_score(checks) == pytest.approx(1.0)
+    assert _decision_status((failed_gate,), ()) == "NO_TRADE"
