@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "hotfix/**"
+      - "hotfix-*"
   pull_request:
     branches:
       - main
