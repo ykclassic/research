@@ -414,9 +414,12 @@ def test_approval_actor_and_snapshot_are_derived_from_session_and_database(
 
 
 def test_execution_router_exposes_no_unreviewed_submission_paths() -> None:
+    # FastAPI's newer lazy router inclusion keeps some included routes nested
+    # until OpenAPI generation. Inspect the public schema so this security
+    # contract covers the effective API surface across supported FastAPI versions.
     reachable = {
-        route.path for route in app.routes
-        if getattr(route, "path", "").startswith("/api/execution")
+        path for path in app.openapi()["paths"]
+        if path.startswith("/api/execution")
     }
     assert reachable == {
         "/api/execution/order",
