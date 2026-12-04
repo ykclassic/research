@@ -45,7 +45,7 @@ export default function EnhancedSignalPage({ user, onLogout, setPage }: { user: 
               <div className="enhanced-quality"><strong>{Math.round(checks.quality_score * 100)}/100</strong><span>setup quality</span></div>
               <div className={"enhanced-readiness " + (checks.hard_gate_passed ? "passed" : "blocked")}>
                 <strong>{checks.hard_gate_passed ? "PASS" : "BLOCKED"}</strong>
-                <span>execution readiness</span>
+                <span>hard-gate status</span>
               </div>
             </div>
           </div>
