@@ -43,4 +43,4 @@ def test_render_runtime_dependencies_match_ci_dependency_contract() -> None:
 def test_fastapi_telemetry_regression_is_not_reintroduced() -> None:
     """The known-bad FastAPI release line must not return unnoticed."""
     assert version("fastapi") == "0.141.1"
-    assert version("starlette") == "1.1.0"
+    assert version("starlette") == "1.3.1"
