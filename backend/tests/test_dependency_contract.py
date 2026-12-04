@@ -4,14 +4,25 @@ from importlib.metadata import version
 from pathlib import Path
 
 
-def _exact_pin(requirements: str, package: str) -> str:
+def _requirements_pin(contents: str, package: str) -> str:
     prefix = f"{package}=="
     matches = [
         line.strip()[len(prefix):]
-        for line in requirements.splitlines()
+        for line in contents.splitlines()
         if line.strip().startswith(prefix)
     ]
-    assert len(matches) == 1, f"Expected exactly one {package} pin, found {len(matches)}"
+    assert len(matches) == 1, f"Expected exactly one {package} requirements pin, found {len(matches)}"
+    return matches[0]
+
+
+def _pyproject_pin(contents: str, package: str) -> str:
+    prefix = f'"{package}=='
+    matches = [
+        line.strip()[len(prefix):-2]
+        for line in contents.splitlines()
+        if line.strip().startswith(prefix) and line.strip().endswith('",')
+    ]
+    assert len(matches) == 1, f"Expected exactly one {package} pyproject pin, found {len(matches)}"
     return matches[0]
 
 
@@ -22,8 +33,8 @@ def test_render_runtime_dependencies_match_ci_dependency_contract() -> None:
     pyproject = (root / "pyproject.toml").read_text(encoding="utf-8")
 
     for package in ("fastapi", "starlette"):
-        render_pin = _exact_pin(requirements, package)
-        ci_pin = _exact_pin(pyproject, package)
+        render_pin = _requirements_pin(requirements, package)
+        ci_pin = _pyproject_pin(pyproject, package)
 
         assert render_pin == ci_pin
         assert version(package) == render_pin
