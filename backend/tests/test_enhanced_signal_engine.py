@@ -140,3 +140,32 @@ def test_quality_factor_failure_waits_only_when_all_hard_gates_pass():
 
 def test_decision_qualifies_only_when_all_gate_groups_pass():
     assert _decision_status((), ()) == "QUALIFIED"
+
+
+@pytest.mark.parametrize(
+    "failed_gate",
+    (
+        "path_to_target_clear",
+        "opposing_liquidity_target",
+        "minimum_rr_met",
+        "structural_stop_valid",
+        "session_valid",
+        "volatility_valid",
+        "news_filter_passed",
+        "risk_per_trade_policy",
+    ),
+)
+def test_every_failed_hard_gate_overrides_perfect_setup_quality(failed_gate):
+    checks = {
+        "htf_aligned": True,
+        "setup_structure_aligned": True,
+        "valid_poi": True,
+        "premium_discount_valid": True,
+        "liquidity_sweep_confirmed": True,
+        "displacement_confirmed": True,
+        "micro_structure_confirmed": True,
+        "entry_location_valid": True,
+    }
+
+    assert _quality_score(checks) == pytest.approx(1.0)
+    assert _decision_status((failed_gate,), ()) == "NO_TRADE"
