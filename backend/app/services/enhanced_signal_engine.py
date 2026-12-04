@@ -197,7 +197,15 @@ def _build_setup(
     return _Setup(direction, poi, sweep, displacement, micro_break, target, stop, rr, path_clear, tuple(reasons))
 
 
-def _quality_score(checks: dict[str, bool], sweep: Any | None, displacement: Any | None, micro_break: Any | None) -> float:
+def _quality_score(checks: dict[str, bool]) -> float:
+    """Score setup confluence independently from mandatory execution eligibility.
+
+    Hard gates such as target-path clearance, target availability, minimum RR,
+    session, volatility and news are deliberately excluded. They determine
+    whether a trade is permitted, not whether the underlying setup is coherent.
+    Strength bonuses are also excluded: they previously allowed a failed hard
+    gate to be numerically compensated into a misleading 100/100 score.
+    """
     weights = {
         "htf_aligned": 0.20,
         "setup_structure_aligned": 0.10,
@@ -207,19 +215,22 @@ def _quality_score(checks: dict[str, bool], sweep: Any | None, displacement: Any
         "displacement_confirmed": 0.10,
         "micro_structure_confirmed": 0.10,
         "entry_location_valid": 0.05,
-        "opposing_liquidity_target": 0.05,
-        "path_to_target_clear": 0.025,
-        "minimum_rr_met": 0.025,
     }
-    base = sum(weight for key, weight in weights.items() if checks.get(key))
-    strength_bonus = 0.0
-    if sweep is not None:
-        strength_bonus += 0.025 * float(sweep.strength)
-    if displacement is not None:
-        strength_bonus += 0.025 * float(displacement.strength)
-    if micro_break is not None:
-        strength_bonus += 0.025 * float(micro_break.strength)
-    return min(1.0, base + strength_bonus)
+    total_weight = sum(weights.values())
+    earned_weight = sum(weight for key, weight in weights.items() if checks.get(key, False))
+    return earned_weight / total_weight if total_weight else 0.0
+
+
+def _decision_status(
+    hard_gate_failures: tuple[str, ...],
+    quality_factor_failures: tuple[str, ...],
+) -> str:
+    """Apply fail-closed eligibility independently of the setup quality score."""
+    if hard_gate_failures:
+        return "NO_TRADE"
+    if quality_factor_failures:
+        return "WAIT"
+    return "QUALIFIED"
 
 
 def format_price_value(value: float | None) -> str:
@@ -350,20 +361,14 @@ def generate_enhanced_signal(
     )
     hard_failures = tuple(key for key in hard_gate_keys if not checks[key])
     quality_failures = tuple(key for key in quality_factor_keys if not checks[key])
-    quality = _quality_score(checks, setup.sweep, setup.displacement, setup.micro_break)
-    hard_pass = not hard_failures and htf_direction is not None
+    quality = _quality_score(checks)
     risk_policy = RiskPolicy()
     risk_per_trade = account_risk_per_trade if account_risk_per_trade is not None else risk_policy.risk_per_trade
     if not 0.005 <= risk_per_trade <= 0.01:
-        hard_pass = False
         hard_failures = (*hard_failures, "risk_per_trade_policy")
-    qualified = hard_pass and not quality_failures
-    if hard_failures:
-        decision_status = "NO_TRADE"
-    elif quality_failures:
-        decision_status = "WAIT"
-    else:
-        decision_status = "QUALIFIED"
+    decision_status = _decision_status(hard_failures, quality_failures)
+    hard_pass = not hard_failures and htf_direction is not None
+    qualified = decision_status == "QUALIFIED"
     direction = setup.direction if qualified else SignalDirection.NEUTRAL
     score = quality if setup.direction in {SignalDirection.STRONG_BUY, SignalDirection.BUY} else -quality
     components: list[SignalComponent] = []
