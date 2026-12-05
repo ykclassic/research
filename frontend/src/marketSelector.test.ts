@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { marketSelectorFailure, marketSelectorFromSymbols } from "./marketSelector";
+import { INITIAL_MARKET_SELECTOR_STATE, marketSelectorFailure, marketSelectorFromSymbols } from "./marketSelector";
 
 describe("Enhanced Signal market selector state", () => {
+  it("starts in a distinct loading state before the API responds", () => {
+    expect(INITIAL_MARKET_SELECTOR_STATE).toEqual({ status: "loading" });
+  });
+
   it("exposes enabled markets and removes duplicate or blank symbols", () => {
     expect(marketSelectorFromSymbols(["BTC/USDT", "ETH/USDT", "BTC/USDT", " "])).toEqual({
       status: "ready",
