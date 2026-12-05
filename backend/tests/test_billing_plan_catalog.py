@@ -44,6 +44,12 @@ PRO_EXCLUDED_FEATURES = {
     "phase10_intelligence",
 }
 
+PRO_RETAINED_FEATURES_RESTORED_BY_MIGRATION = {
+    "team_workspaces",
+    "webhooks",
+    "copilot_multi_step",
+}
+
 PREMIUM_FEATURES = set(FEATURE_IDS)
 
 
@@ -102,6 +108,12 @@ def test_billing_plan_catalog_matches_approved_tier_matrix(monkeypatch):
         for feature_id, enabled in plans["pro"]["features"].items()
         if not enabled
     } == PRO_EXCLUDED_FEATURES
+
+    assert PRO_RETAINED_FEATURES_RESTORED_BY_MIGRATION <= {
+        feature_id
+        for feature_id, enabled in plans["pro"]["features"].items()
+        if enabled
+    }
 
     assert {
         feature_id
