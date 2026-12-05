@@ -1,4 +1,4 @@
-export interface BillingPlan { id:string; name:string; description:string; monthly_price_minor:number; currency:string; display_order:number; active:boolean; }
+export interface BillingPlan { id:string; name:string; description:string; monthly_price_minor:number; currency:string; display_order:number; active:boolean; features?:Record<string,boolean>; }
 export interface BillingSubscription { id:string; user_id:string; plan_id:string; status:"trialing"|"active"|"past_due"|"unpaid"|"paused"|"canceled"|"expired"; provider:string; provider_customer_id:string|null; provider_subscription_id:string|null; trial_started_at:string|null; trial_ends_at:string|null; current_period_start:string|null; current_period_end:string|null; cancel_at_period_end:boolean; canceled_at:string|null; }
 export interface EntitlementSnapshot { plan:BillingPlan; plan_id:string; features:Record<string,boolean>; limits:Record<string,{limit:number;reset_period:string}>; subscription:BillingSubscription|null; }
 export interface UsageMetric { used:number; limit:number; remaining:number|null; reset_period:string; }
@@ -15,6 +15,31 @@ async function csrfToken(){const r=await fetch(API_BASE+"/api/auth/csrf",{creden
 async function billingRequest<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);headers.set("Content-Type","application/json");if(init.method&&init.method!=="GET"){let token=csrf();if(!token)token=await csrfToken();headers.set("X-CSRF-Token",token)}const r=await fetch(API_BASE+"/api"+path,{...init,credentials:"include",headers});if(!r.ok){let d="Billing request failed.";try{const b=await r.json();if(typeof b.detail==="string")d=b.detail}catch{}throw new Error(d)}return r.status===204?undefined as T:await r.json() as T}
 export const getBillingPlans=()=>billingRequest<{plans:BillingPlan[];billing_test_mode:boolean}>("/billing/plans");
 export const getEntitlements=()=>billingRequest<EntitlementSnapshot>("/billing/entitlements");
+
+export async function getEntitlementsWithRetry(attempts = 3, delayMs = 500): Promise<EntitlementSnapshot> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await getEntitlements();
+    } catch (error) {
+      lastError = error;
+      if (attempt + 1 < attempts) {
+        await new Promise<void>(resolve => window.setTimeout(resolve, delayMs));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Unable to resolve account entitlements.");
+}
+
+export type PlanFeatureAvailability = "included" | "not-included" | "unavailable";
+
+export function getPlanFeatureAvailability(
+  plan: Pick<BillingPlan, "features">,
+  feature: string,
+): PlanFeatureAvailability {
+  if (!plan.features || typeof plan.features[feature] !== "boolean") return "unavailable";
+  return plan.features[feature] ? "included" : "not-included";
+}
 export const getSubscription=()=>billingRequest<{plan:BillingPlan;subscription:BillingSubscription|null;plan_id:string}>("/billing/subscription");
 export const getUsage=()=>billingRequest<UsageSummary>("/billing/usage");
 export const getBillingHistory=()=>billingRequest<{events:BillingEvent[]}>("/billing/history");
