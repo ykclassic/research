@@ -45,12 +45,7 @@ export function formatApiErrorPayload(payload: unknown): string | null {
       const combined = [...preferred, ...metadata];
       if (combined.length) return [...new Set(combined)].join("; ");
 
-      try {
-        const serialized = JSON.stringify(value);
-        return serialized && serialized !== "{}" ? serialized : null;
-      } catch {
-        return null;
-      }
+      return null;
     }
 
     return null;
