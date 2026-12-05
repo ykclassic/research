@@ -1,4 +1,14 @@
-export type EventType = "NEWS" | "EARNINGS" | "ECONOMIC" | "MACRO" | "REGULATORY" | "CORPORATE" | "OTHER";
+import { getApiErrorMessage } from "./apiError";
+
+export type EventType =
+  | "NEWS"
+  | "EARNINGS"
+  | "ECONOMIC"
+  | "MACRO"
+  | "REGULATORY"
+  | "CORPORATE"
+  | "OTHER";
+
 export type SentimentLabel = "POSITIVE" | "NEGATIVE" | "NEUTRAL";
 
 export interface NewsItem {
@@ -74,21 +84,40 @@ export interface NewsResearchResponse {
   coverage: Record<string, number>;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000"
+).replace(/\/$/, "");
 
-export async function getNewsResearch(symbol: string | null, days = 1, limit = 25): Promise<NewsResearchResponse> {
+export async function getNewsResearch(
+  symbol: string | null,
+  days = 1,
+  limit = 25,
+): Promise<NewsResearchResponse> {
   const params = new URLSearchParams({ days: String(days), limit: String(limit) });
   if (symbol) params.set("symbol", symbol);
-  const response = await fetch(`${API_BASE}/api/news/research?${params}`, { credentials: "include" });
+
+  const path = `/api/news/research?${params}`;
+  const response = await fetch(`${API_BASE}${path}`, { credentials: "include" });
+
   if (!response.ok) {
-    let message = `Request failed: ${response.status}`;
+    let payload: unknown = null;
+
     try {
-      const body = await response.json() as { detail?: string };
-      if (body.detail) message = body.detail;
-    } catch {}
-    const error = new Error(message) as Error & { status?: number };
+      payload = await response.json();
+    } catch {
+      // Non-JSON responses use the status-based fallback below.
+    }
+
+    const fallback = `GET ${path} failed (HTTP ${response.status})`;
+    const detail = getApiErrorMessage(payload, fallback);
+    const error = new Error(`GET ${path} failed (HTTP ${response.status}): ${detail}`) as Error & {
+      status?: number;
+      endpoint?: string;
+    };
     error.status = response.status;
+    error.endpoint = path;
     throw error;
   }
+
   return await response.json() as NewsResearchResponse;
 }
