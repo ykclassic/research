@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { getPlanFeatureAvailability } from "./billingApi";
+import { describe, expect, it, vi } from "vitest";
+import { getEntitlementsWithRetry, getPlanFeatureAvailability } from "./billingApi";
 
 describe("billing plan feature availability", () => {
   it("reports explicitly enabled features as included", () => {
@@ -13,5 +13,34 @@ describe("billing plan feature availability", () => {
   it("does not infer availability when the API omitted the feature matrix", () => {
     expect(getPlanFeatureAvailability({}, "enhanced_signal")).toBe("unavailable");
     expect(getPlanFeatureAvailability({ features: {} }, "enhanced_signal")).toBe("unavailable");
+  });
+});
+
+describe("asynchronous entitlement loading", () => {
+  it("resolves the entitlement snapshot from the billing API", async () => {
+    const response = {
+      plan_id: "premium",
+      plan: { id: "premium", name: "Premium / Professional" },
+      features: { enhanced_signal: true },
+      limits: {},
+      subscription: null,
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(response), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(getEntitlementsWithRetry(1)).resolves.toMatchObject({
+        plan_id: "premium",
+        features: { enhanced_signal: true },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
