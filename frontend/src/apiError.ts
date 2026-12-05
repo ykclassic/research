@@ -29,21 +29,21 @@ export function formatApiErrorPayload(payload: unknown): string | null {
       seen.add(value);
 
       const record = value as Record<string, unknown>;
-      const preferredKeys = ["detail", "message", "error", "errors", "reasons", "msg", "title"];
+      const preferredKeys = ["detail", "message", "error", "errors", "reasons", "title"];
       const preferred = preferredKeys
         .map(key => visit(record[key], depth + 1))
         .filter((item): item is string => Boolean(item));
 
-      if (preferred.length) return [...new Set(preferred)].join("; ");
-
-      const entries = Object.entries(record)
+      const metadata = Object.entries(record)
+        .filter(([key]) => !preferredKeys.includes(key))
         .map(([key, nested]) => {
           const formatted = visit(nested, depth + 1);
           return formatted ? `${key}: ${formatted}` : null;
         })
         .filter((item): item is string => Boolean(item));
 
-      if (entries.length) return entries.join("; ");
+      const combined = [...preferred, ...metadata];
+      if (combined.length) return [...new Set(combined)].join("; ");
 
       try {
         const serialized = JSON.stringify(value);
