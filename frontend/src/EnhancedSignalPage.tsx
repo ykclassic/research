@@ -6,7 +6,6 @@ import { marketSelectorFailure, marketSelectorFromSymbols, type MarketSelectorSt
 import type { AppPage } from "./App";
 import "./enhanced-signal.css";
 
-const FALLBACK_SYMBOLS = ["BTC/USDT", "ETH/USDT", "SOL/USDT", "SUI/USDT"];
 function formatPrice(value: number | null | undefined): string { if (value == null) return "—"; return value >= 1000 ? value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : value.toLocaleString(undefined, { maximumFractionDigits: 6 }); }
 function CheckRow({ label, passed, value }: { label: string; passed: boolean; value?: string }) { return <div className={passed ? "enhanced-check passed" : "enhanced-check failed"}>{passed ? <CheckCircle2 size={15} /> : <XCircle size={15} />}<span>{label}</span><strong>{value ?? (passed ? "PASS" : "FAIL")}</strong></div>; }
 function EvidenceRow({ item }: { item: { label: string; passed: boolean; value: string; detail: string } }) { return <details className={item.passed ? "enhanced-evidence-row passed" : "enhanced-evidence-row failed"}><summary>{item.passed ? <CheckCircle2 size={15}/> : <XCircle size={15}/>}<span>{item.label}</span><strong>{item.value}</strong></summary><p>{item.detail}</p></details>; }
