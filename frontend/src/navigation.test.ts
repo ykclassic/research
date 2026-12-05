@@ -22,6 +22,13 @@ describe("signal navigation entitlement resolution", () => {
     });
   });
 
+  it("does not infer Enhanced Signal access from a paid plan name", () => {
+    expect(getSignalNavigation(snapshot("pro", false))).toMatchObject({
+      label: "Signals",
+      page: "signals",
+    });
+  });
+
   it("Free retains Signals when Enhanced Signal is not entitled", () => {
     expect(getSignalNavigation(snapshot("free", false))).toMatchObject({
       label: "Signals",
