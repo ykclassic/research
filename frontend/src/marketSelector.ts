@@ -4,6 +4,8 @@ export type MarketSelectorState =
   | { status: "empty" }
   | { status: "error"; message: string };
 
+export const INITIAL_MARKET_SELECTOR_STATE: MarketSelectorState = { status: "loading" };
+
 export function marketSelectorFromSymbols(symbols: readonly string[]): MarketSelectorState {
   const enabledSymbols = [...new Set(
     symbols
