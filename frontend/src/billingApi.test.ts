@@ -17,6 +17,34 @@ describe("billing plan feature availability", () => {
 });
 
 describe("asynchronous entitlement loading", () => {
+
+  it("retries a transient entitlement API failure before resolving", async () => {
+    const response = {
+      plan_id: "pro",
+      plan: { id: "pro", name: "Pro" },
+      features: { enhanced_signal: true },
+      limits: {},
+      subscription: null,
+    };
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("temporary network failure"))
+      .mockResolvedValueOnce(new Response(JSON.stringify(response), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(getEntitlementsWithRetry(2, 0)).resolves.toMatchObject({
+        plan_id: "pro",
+        features: { enhanced_signal: true },
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("resolves the entitlement snapshot from the billing API", async () => {
     const response = {
       plan_id: "premium",
