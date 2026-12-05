@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Lock, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
 import { ApiError, EnhancedSignalResponse, User, getEnhancedSignal, logout } from "./api";
 import { getMarketUniverse } from "./settingsApi";
-import { marketSelectorFailure, marketSelectorFromSymbols, type MarketSelectorState } from "./marketSelector";
+import { INITIAL_MARKET_SELECTOR_STATE, marketSelectorFailure, marketSelectorFromSymbols, type MarketSelectorState } from "./marketSelector";
 import type { AppPage } from "./App";
 import "./enhanced-signal.css";
 
@@ -11,7 +11,7 @@ function CheckRow({ label, passed, value }: { label: string; passed: boolean; va
 function EvidenceRow({ item }: { item: { label: string; passed: boolean; value: string; detail: string } }) { return <details className={item.passed ? "enhanced-evidence-row passed" : "enhanced-evidence-row failed"}><summary>{item.passed ? <CheckCircle2 size={15}/> : <XCircle size={15}/>}<span>{item.label}</span><strong>{item.value}</strong></summary><p>{item.detail}</p></details>; }
 
 export default function EnhancedSignalPage({ user, onLogout, setPage }: { user: User; onLogout: () => void; setPage: (p: AppPage) => void }) {
-  const [marketState, setMarketState] = useState<MarketSelectorState>({ status: "loading" });
+  const [marketState, setMarketState] = useState<MarketSelectorState>(INITIAL_MARKET_SELECTOR_STATE);
   const [symbol, setSymbol] = useState("");
   const [data, setData] = useState<EnhancedSignalResponse | null>(null);
   const [calculationError, setCalculationError] = useState<string | null>(null);
