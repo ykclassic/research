@@ -1,6 +1,7 @@
 -- Align paid-plan entitlements with the approved commercial tier matrix.
 -- Free remains 5/21, Pro becomes 15/21, Premium / Professional remains 21/21.
--- This migration only changes the six explicitly excluded Pro features.
+-- The canonical seed leaves three retained Pro features disabled; enable them
+-- explicitly so the final matrix is deterministic on fresh and existing DBs.
 
 do $$
 declare
@@ -22,7 +23,10 @@ begin
     'api',
     'exports',
     'advanced_research',
-    'phase10_intelligence'
+    'phase10_intelligence',
+    'team_workspaces',
+    'webhooks',
+    'copilot_multi_step'
   ]) as required(feature_id)
   left join public.billing_features feature
     on feature.id = required.feature_id
@@ -34,6 +38,9 @@ begin
 end;
 $$;
 
+-- Set the complete delta against the canonical seeded Pro matrix:
+-- disable the six user-selected features, and restore the three retained
+-- features that earlier migrations left disabled by default.
 insert into public.billing_plan_features (plan_id, feature_id, enabled)
 values
   ('pro', 'advanced_portfolio_analytics', false),
@@ -41,41 +48,50 @@ values
   ('pro', 'api', false),
   ('pro', 'exports', false),
   ('pro', 'advanced_research', false),
-  ('pro', 'phase10_intelligence', false)
+  ('pro', 'phase10_intelligence', false),
+  ('pro', 'team_workspaces', true),
+  ('pro', 'webhooks', true),
+  ('pro', 'copilot_multi_step', true)
 on conflict (plan_id, feature_id)
 do update set enabled = excluded.enabled;
 
--- Fail the migration if the resulting production matrix would not match the
--- approved counts. Free and Premium are checked but never updated here.
+-- Fail closed unless every plan has a complete 21-feature assignment matrix
+-- and the exact approved enabled counts. Free and Premium are never written.
 do $$
 declare
   free_enabled integer;
   pro_enabled integer;
   premium_enabled integer;
+  free_total integer;
+  pro_total integer;
+  premium_total integer;
   feature_total integer;
 begin
   select count(*) into feature_total
   from public.billing_features;
 
-  select count(*) into free_enabled
+  select count(*) filter (where enabled), count(*)
+    into free_enabled, free_total
   from public.billing_plan_features
-  where plan_id = 'free' and enabled = true;
+  where plan_id = 'free';
 
-  select count(*) into pro_enabled
+  select count(*) filter (where enabled), count(*)
+    into pro_enabled, pro_total
   from public.billing_plan_features
-  where plan_id = 'pro' and enabled = true;
+  where plan_id = 'pro';
 
-  select count(*) into premium_enabled
+  select count(*) filter (where enabled), count(*)
+    into premium_enabled, premium_total
   from public.billing_plan_features
-  where plan_id = 'premium' and enabled = true;
+  where plan_id = 'premium';
 
   if feature_total <> 21
-     or free_enabled <> 5
-     or pro_enabled <> 15
-     or premium_enabled <> 21 then
+     or free_total <> 21 or free_enabled <> 5
+     or pro_total <> 21 or pro_enabled <> 15
+     or premium_total <> 21 or premium_enabled <> 21 then
     raise exception
-      'Billing entitlement matrix mismatch: features %, Free %, Pro %, Premium %; expected 21, 5, 15, 21',
-      feature_total, free_enabled, pro_enabled, premium_enabled;
+      'Billing entitlement matrix mismatch: features %, Free %/% , Pro %/% , Premium %/%; expected 21, 5/21, 15/21, 21/21',
+      feature_total, free_enabled, free_total, pro_enabled, pro_total, premium_enabled, premium_total;
   end if;
 end;
 $$;
