@@ -24,7 +24,7 @@ export async function getEntitlementsWithRetry(attempts = 3, delayMs = 500): Pro
     } catch (error) {
       lastError = error;
       if (attempt + 1 < attempts) {
-        await new Promise<void>(resolve => window.setTimeout(resolve, delayMs));
+        await new Promise<void>(resolve => globalThis.setTimeout(resolve, delayMs));
       }
     }
   }
