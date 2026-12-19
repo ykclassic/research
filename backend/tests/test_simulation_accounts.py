@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from decimal import Decimal
 from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -11,7 +11,6 @@ from app.api import execution as execution_api
 from app.api.auth import UserResponse
 from app.main import app
 from app.services.entitlement import FeatureNotEntitledError
-from app.services.supabase_data import DataRequestError
 
 
 USER = UserResponse(
@@ -73,7 +72,7 @@ def test_simulation_account_create_requires_authentication(monkeypatch: pytest.M
 
 def test_simulation_account_creation_requires_csrf(client: TestClient) -> None:
     app.dependency_overrides[execution_api._require_csrf] = lambda: (_ for _ in ()).throw(
-        __import__("fastapi").HTTPException(status_code=403, detail="CSRF validation failed.")
+        HTTPException(status_code=403, detail="CSRF validation failed.")
     )
     response = client.post(
         "/api/execution/simulation/accounts",
