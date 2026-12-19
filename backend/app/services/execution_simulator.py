@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
+import json
 import math
 from typing import Mapping
 
@@ -82,22 +83,28 @@ class SimulationReceipt:
 
 
 def _is_finite_positive(value: object) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and value > 0
-    )
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except (OverflowError, TypeError, ValueError):
+        return False
 
 
 def _order_fingerprint(order: SimulatedOrder) -> str:
-    canonical = "|".join((
-        order.client_order_id,
-        order.symbol,
-        order.side,
-        format(order.quantity, ".17g"),
-        format(order.limit_price, ".17g"),
-    ))
+    # JSON array encoding avoids delimiter-collision ambiguity when string
+    # fields contain separator characters such as "|".
+    canonical = json.dumps(
+        [
+            order.client_order_id,
+            order.symbol,
+            order.side,
+            format(order.quantity, ".17g"),
+            format(order.limit_price, ".17g"),
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -200,17 +207,20 @@ class SimulatedExecutionOrchestrator:
         risk_revalidated: bool,
         mode: str = "SIMULATION",
     ) -> SimulationReceipt:
+        # Enforce the mode boundary before consulting the simulation ledger.
+        # A prior simulated fill must never be returned as a LIVE-mode result.
+        if mode != "SIMULATION":
+            return SimulationReceipt(
+                "BLOCKED", order.client_order_id, None, 0.0, None,
+                "LIVE_SUBMISSION_DISABLED",
+            )
+
         fingerprint = _order_fingerprint(order)
         prior = self._idempotency.get(order.idempotency_key)
         if prior:
             if prior[0] != fingerprint:
                 raise SimulationError("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ORDER")
             return prior[1]
-        if mode != "SIMULATION":
-            return SimulationReceipt(
-                "BLOCKED", order.client_order_id, None, 0.0, None,
-                "LIVE_SUBMISSION_DISABLED",
-            )
         if not approval_valid:
             return SimulationReceipt(
                 "BLOCKED", order.client_order_id, None, 0.0, None,
