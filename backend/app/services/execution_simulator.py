@@ -256,11 +256,15 @@ class SimulatedExecutionOrchestrator:
 
         state = self.adapter.lookup_by_client_order_id(order.client_order_id)
         if state is None:
-            # Preserve the original idempotency record; no submit is attempted.
-            return SimulationReceipt(
+            # Persist the unresolved state so idempotent retries cannot return
+            # an earlier optimistic receipt or silently resubmit the order.
+            receipt = SimulationReceipt(
                 "UNKNOWN_RECONCILIATION_REQUIRED", order.client_order_id,
                 None, 0.0, None, "PROVIDER_ORDER_NOT_YET_VISIBLE",
             )
+            self._idempotency[order.idempotency_key] = (prior[0], receipt)
+            return receipt
+
         receipt = _receipt_from_state(state)
         self._idempotency[order.idempotency_key] = (prior[0], receipt)
         return receipt
