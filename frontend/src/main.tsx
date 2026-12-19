@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import AppErrorBoundary from "./AppErrorBoundary";
 import NavigationChrome from "./NavigationChrome";
 import Phase10Page from "./Phase10Page";
 import { getCurrentUser, User } from "./api";
@@ -29,4 +30,4 @@ function Phase10Route(){
  return user?<Phase10Page user={user} onLogout={()=>setUser(null)}/>:<App/>;
 }
 function Root(){const[phase10,setPhase10]=useState(()=>window.location.pathname==="/intelligence/optimization");useEffect(()=>{const sync=()=>setPhase10(window.location.pathname==="/intelligence/optimization");window.addEventListener("popstate",sync);return()=>window.removeEventListener("popstate",sync)},[]);return <React.StrictMode>{phase10?<Phase10Route/>:<App/>}<NavigationChrome/></React.StrictMode>}
-ReactDOM.createRoot(document.getElementById("root")!).render(<Root/>);
+ReactDOM.createRoot(document.getElementById("root")!).render(<AppErrorBoundary><Root/></AppErrorBoundary>);

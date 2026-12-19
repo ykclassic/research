@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "./api";
 import { getEntitlementsWithRetry, getPlanFeatureAvailability } from "./billingApi";
 
 describe("billing plan feature availability", () => {
@@ -69,6 +70,35 @@ describe("asynchronous entitlement loading", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+
+describe("entitlement API diagnostics", () => {
+  it("retains safe request context after entitlement retries are exhausted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      await expect(getEntitlementsWithRetry(2, 0)).rejects.toEqual(
+        expect.objectContaining({
+          name: "ApiError",
+          status: 0,
+          diagnostics: expect.objectContaining({
+            category: "network",
+            method: "GET",
+            path: "/billing/entitlements",
+          }),
+        }),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("Failed to fetch");
+    } finally {
+      vi.unstubAllGlobals();
+      warn.mockRestore();
     }
   });
 });

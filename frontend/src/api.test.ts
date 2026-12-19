@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, createAIResearchReport, getSignal, getTechnicalAnalysis } from "./api";
+import { ApiError, createAIResearchReport, getSignal, getTechnicalAnalysis, login } from "./api";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -171,6 +171,7 @@ describe("API error formatting", () => {
             "Risk/reward 1.10 is below the 1.50 minimum.",
           ],
         },
+        diagnostics: expect.objectContaining({ category: "http" }),
         message: "Signal does not meet the configured preferences. Confidence 80.0% is below the 82.0% minimum. Risk/reward 1.10 is below the 1.50 minimum.",
       }),
     );
@@ -201,4 +202,60 @@ describe("API error formatting", () => {
     );
   });
 
+});
+
+
+describe("API request diagnostics", () => {
+  it("classifies transport failures without exposing request data", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await expect(getSignal("BTC/USDT", 250)).rejects.toEqual(
+      expect.objectContaining({
+        name: "ApiError",
+        status: 0,
+        diagnostics: expect.objectContaining({
+          category: "network",
+          method: "GET",
+          path: "/api/signals/BTC%2FUSDT",
+          requestId: null,
+        }),
+      }),
+    );
+  });
+
+  it("classifies malformed successful responses separately from network failures", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("<html>gateway error</html>", {
+      status: 200,
+      headers: { "Content-Type": "text/html" },
+    }));
+
+    await expect(getSignal("BTC/USDT", 250)).rejects.toEqual(
+      expect.objectContaining({
+        name: "ApiError",
+        status: 200,
+        diagnostics: expect.objectContaining({ category: "malformed_response", method: "GET" }),
+      }),
+    );
+  });
+
+  it("preserves the CSRF bootstrap failure context after a successful login response", async () => {
+    vi.stubGlobal("window", {
+      sessionStorage: { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn() },
+    });
+    vi.stubGlobal("document", { cookie: "" });
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: "user-1", email: "user@example.com", created_at: "2026-12-19T00:00:00Z",
+      }), { status: 200, headers: { "Content-Type": "application/json" } }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(login("user@example.com", "not-a-real-password")).rejects.toEqual(
+      expect.objectContaining({
+        name: "ApiError",
+        status: 0,
+        diagnostics: expect.objectContaining({ category: "network", method: "GET", path: "/api/auth/csrf" }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });
