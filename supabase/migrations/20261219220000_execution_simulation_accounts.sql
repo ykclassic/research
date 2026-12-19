@@ -6,14 +6,13 @@ create table if not exists public.simulation_accounts (
   user_id uuid not null references auth.users(id) on delete restrict,
   currency text not null check (currency ~ '^[A-Z]{3}$'),
   initial_equity numeric(30, 10) not null check (initial_equity > 0),
-  cash_balance numeric(30, 10) not null check (cash_balance > 0),
-  current_equity numeric(30, 10) not null check (current_equity > 0),
+  cash_balance numeric(30, 10) not null check (cash_balance >= 0),
+  current_equity numeric(30, 10) not null check (current_equity >= 0),
   account_version bigint not null default 1 check (account_version > 0),
   status text not null default 'ACTIVE' check (status in ('ACTIVE', 'SUSPENDED', 'CLOSED')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (user_id, currency),
-  check (cash_balance <= initial_equity),
   check (current_equity >= 0)
 );
 
