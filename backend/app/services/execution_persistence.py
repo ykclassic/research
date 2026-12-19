@@ -236,6 +236,7 @@ class SimulationAccountReceipt:
     account_version: int
     status: str
     created_at: str
+    updated_at: str
 
 
 def create_simulation_account(
@@ -255,7 +256,7 @@ def create_simulation_account(
     row = rows[0]
     required = {
         "account_id", "created", "currency", "initial_equity", "cash_balance",
-        "current_equity", "account_version", "status", "created_at",
+        "current_equity", "account_version", "status", "created_at", "updated_at",
     }
     if not required.issubset(row):
         raise DataRequestError("Simulation account response is incomplete.")
@@ -270,6 +271,7 @@ def create_simulation_account(
             account_version=int(row["account_version"]),
             status=str(row["status"]),
             created_at=str(row["created_at"]),
+            updated_at=str(row["updated_at"]),
         )
     except (TypeError, ValueError) as exc:
         raise DataRequestError("Simulation account response is invalid.") from exc
