@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.risk import PositionQualification
 from app.models.strategy import SignalDirection
@@ -95,10 +96,6 @@ class ExecutionApprovalDecisionRequest(ExecutionApprovalChallengeRequest):
     """A one-time signed challenge is required to persist a decision."""
 
     challenge: str = Field(min_length=32, max_length=4096)
-
-
-from decimal import Decimal
-from pydantic import field_validator
 
 
 class SimulationAccountCreate(BaseModel):
