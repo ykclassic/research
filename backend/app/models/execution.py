@@ -95,3 +95,37 @@ class ExecutionApprovalDecisionRequest(ExecutionApprovalChallengeRequest):
     """A one-time signed challenge is required to persist a decision."""
 
     challenge: str = Field(min_length=32, max_length=4096)
+
+
+from decimal import Decimal
+from pydantic import field_validator
+
+
+class SimulationAccountCreate(BaseModel):
+    """Explicit virtual starting capital; never inferred from portfolio holdings."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    currency: str = Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+    initial_equity: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
+
+    @field_validator("initial_equity")
+    @classmethod
+    def finite_initial_equity(cls, value: Decimal) -> Decimal:
+        if not value.is_finite() or value <= 0:
+            raise ValueError("Initial simulation equity must be a finite positive amount.")
+        return value
+
+
+class SimulationAccount(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    account_id: str
+    currency: str
+    initial_equity: Decimal
+    cash_balance: Decimal
+    current_equity: Decimal
+    account_version: int = Field(ge=1)
+    status: str
+    created_at: datetime
+    updated_at: datetime
