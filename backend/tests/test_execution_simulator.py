@@ -213,6 +213,43 @@ def test_order_validation_rejects_boolean_numeric_values() -> None:
         make_order(quantity=True)
 
 
+def test_live_mode_never_returns_a_prior_simulated_fill() -> None:
+    order = make_order()
+    adapter = SimulatedExchangeAdapter()
+    orchestrator = SimulatedExecutionOrchestrator(adapter)
+    simulated = orchestrator.submit(
+        order, approval_valid=True, risk_revalidated=True
+    )
+    assert simulated.status == "FILLED"
+
+    live_attempt = orchestrator.submit(
+        order, approval_valid=True, risk_revalidated=True, mode="LIVE"
+    )
+    assert live_attempt.status == "BLOCKED"
+    assert live_attempt.reason_code == "LIVE_SUBMISSION_DISABLED"
+    assert adapter.submission_count[order.client_order_id] == 1
+
+
+def test_idempotency_fingerprint_is_unambiguous_for_delimiter_strings() -> None:
+    orchestrator = SimulatedExecutionOrchestrator(SimulatedExchangeAdapter())
+    orchestrator.submit(
+        make_order(client_order_id="client|BTC", symbol="USDT"),
+        approval_valid=True,
+        risk_revalidated=True,
+    )
+    with pytest.raises(SimulationError, match="IDEMPOTENCY_KEY_REUSED"):
+        orchestrator.submit(
+            make_order(client_order_id="client", symbol="BTC|USDT"),
+            approval_valid=True,
+            risk_revalidated=True,
+        )
+
+
+def test_order_validation_rejects_integer_values_too_large_for_float() -> None:
+    with pytest.raises(ValueError, match="finite positive"):
+        make_order(quantity=10**1000)
+
+
 @pytest.mark.parametrize("bad_fill_price", [0, -1, float("nan"), float("inf"), -float("inf")])
 def test_adapter_rejects_invalid_fill_price(bad_fill_price) -> None:
     with pytest.raises(ValueError, match="Fill price"):
