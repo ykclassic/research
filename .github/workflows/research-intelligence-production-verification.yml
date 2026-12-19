@@ -21,13 +21,59 @@ jobs:
           set -euo pipefail
           test -n "$RESEARCH_URL"
           test -n "$RESEARCH_SECRET"
-          response="$(curl --fail --silent --show-error --max-time 600             -X POST             -H "X-Research-Scheduler-Secret: $RESEARCH_SECRET"             -H "Accept: application/json"             "$RESEARCH_URL/api/research-intelligence/scheduler/run")"
-          echo "$response" | jq .
-          echo "$response" | jq -e '
+
+          headers_file="$(mktemp)"
+          body_file="$(mktemp)"
+          trap 'rm -f "$headers_file" "$body_file"' EXIT
+
+          if http_status="$(curl --silent --show-error --max-time 600 \
+            --dump-header "$headers_file" \
+            --output "$body_file" \
+            --write-out '%{http_code}' \
+            -X POST \
+            -H "X-Research-Scheduler-Secret: $RESEARCH_SECRET" \
+            -H "Accept: application/json" \
+            "$RESEARCH_URL/api/research-intelligence/scheduler/run")"; then
+            curl_exit=0
+          else
+            curl_exit=$?
+          fi
+
+          echo "Scheduler HTTP status: ${http_status:-000}"
+          echo "Selected response headers:"
+          awk '{ key=tolower($1); if (key=="content-type:" || key=="retry-after:" || key=="server:" || key=="via:" || key=="cf-ray:" || key=="x-request-id:" || key=="x-correlation-id:" || key=="x-render-routing:" || key=="x-render-origin-server:") print }' "$headers_file"
+
+          # Log response size and JSON shape only; never log response values.
+          body_bytes="$(wc -c < "$body_file" | tr -d ' ')"
+          echo "Response body bytes: $body_bytes"
+          if jq -e . "$body_file" >/dev/null 2>&1; then
+            if jq -e 'type == "object"' "$body_file" >/dev/null 2>&1; then
+              echo "Response JSON top-level keys: $(jq -r 'keys | join(",")' "$body_file")"
+            else
+              echo "Response JSON shape: non-object"
+            fi
+          else
+            echo "Response JSON shape: invalid-or-non-JSON"
+          fi
+
+          if [ "$curl_exit" -ne 0 ]; then
+            echo "curl transport failure (exit $curl_exit)." >&2
+            exit "$curl_exit"
+          fi
+          case "$http_status" in
+            2*) ;;
+            *)
+              echo "Scheduler request failed with HTTP $http_status." >&2
+              exit 1
+              ;;
+          esac
+
+          jq -e '
             (.targets | type == "number") and
             (.snapshots_created | type == "number") and
             (.watchpoint_events | type == "number") and
             (.catalysts_persisted | type == "number") and
             (.failed_targets | type == "number") and
             (.failed_targets == 0)
-          '
+          ' "$body_file" >/dev/null
+          echo "Research Intelligence response validation: passed"
