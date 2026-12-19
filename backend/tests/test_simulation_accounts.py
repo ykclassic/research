@@ -178,7 +178,7 @@ def test_simulation_account_creation_does_not_call_live_execution_entitlement(
     monkeypatch.setattr(
         execution_api,
         "create_simulation_account",
-        lambda **kwargs: type("Receipt", (), {"account_id": UUID(ACCOUNT_ID), "created": True})(),
+        lambda **kwargs: type("Receipt", (), {"account_id": UUID(ACCOUNT_ID), "created": True, "currency": "USD", "initial_equity": "10000.0000000000", "cash_balance": "10000.0000000000", "current_equity": "10000.0000000000", "account_version": 1, "status": "ACTIVE", "created_at": "2026-12-19T20:00:00+00:00", "updated_at": "2026-12-19T20:00:00+00:00"})(),
     )
     monkeypatch.setattr(execution_api, "list_simulation_accounts", lambda **kwargs: [_account_row()])
 
