@@ -223,3 +223,67 @@ def get_execution_intent_approval_preview(*, user_id: UUID, intent_id: UUID) -> 
     ):
         raise DataRequestError("Execution intent preview is incomplete.")
     return preview
+
+
+@dataclass(frozen=True)
+class SimulationAccountReceipt:
+    account_id: UUID
+    created: bool
+    currency: str
+    initial_equity: str
+    cash_balance: str
+    current_equity: str
+    account_version: int
+    status: str
+    created_at: str
+
+
+def create_simulation_account(
+    *, user_id: UUID, currency: str, initial_equity: str
+) -> SimulationAccountReceipt:
+    """Create or idempotently retrieve the owner's explicit virtual account."""
+    rows = _rpc(
+        "create_simulation_account",
+        {
+            "p_user_id": str(user_id),
+            "p_currency": currency,
+            "p_initial_equity": initial_equity,
+        },
+    )
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise DataRequestError("Simulation account could not be persisted.")
+    row = rows[0]
+    required = {
+        "account_id", "created", "currency", "initial_equity", "cash_balance",
+        "current_equity", "account_version", "status", "created_at",
+    }
+    if not required.issubset(row):
+        raise DataRequestError("Simulation account response is incomplete.")
+    try:
+        return SimulationAccountReceipt(
+            account_id=UUID(str(row["account_id"])),
+            created=row["created"] is True,
+            currency=str(row["currency"]),
+            initial_equity=str(row["initial_equity"]),
+            cash_balance=str(row["cash_balance"]),
+            current_equity=str(row["current_equity"]),
+            account_version=int(row["account_version"]),
+            status=str(row["status"]),
+            created_at=str(row["created_at"]),
+        )
+    except (TypeError, ValueError) as exc:
+        raise DataRequestError("Simulation account response is invalid.") from exc
+
+
+def list_simulation_accounts(*, user_id: UUID) -> list[dict[str, Any]]:
+    """Return only accounts belonging to the supplied authenticated owner."""
+    rows = _rpc("get_simulation_accounts", {"p_user_id": str(user_id)})
+    if not isinstance(rows, list):
+        raise DataRequestError("Simulation accounts could not be loaded.")
+    required = {
+        "account_id", "currency", "initial_equity", "cash_balance",
+        "current_equity", "account_version", "status", "created_at", "updated_at",
+    }
+    if any(not isinstance(row, dict) or not required.issubset(row) for row in rows):
+        raise DataRequestError("Simulation account list is incomplete.")
+    return rows
