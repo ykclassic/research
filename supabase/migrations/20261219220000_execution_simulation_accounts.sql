@@ -36,7 +36,8 @@ returns table(
   current_equity numeric,
   account_version bigint,
   status text,
-  created_at timestamptz
+  created_at timestamptz,
+  updated_at timestamptz
 )
 language plpgsql
 security definer
@@ -81,7 +82,7 @@ begin
   return query select
     v_account.id, v_created, v_account.currency, v_account.initial_equity,
     v_account.cash_balance, v_account.current_equity, v_account.account_version,
-    v_account.status, v_account.created_at;
+    v_account.status, v_account.created_at, v_account.updated_at;
 end;
 $simulation_account_create$;
 
