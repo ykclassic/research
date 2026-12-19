@@ -40,12 +40,19 @@ jobs:
 
           echo "Scheduler HTTP status: ${http_status:-000}"
           echo "Selected response headers:"
-          awk '{ key=tolower($1); if (key=="retry-after:" || key=="server:" || key=="via:" || key=="cf-ray:" || key=="x-request-id:" || key=="x-correlation-id:" || key=="x-render-routing:" || key=="x-render-origin-server:") print }' "$headers_file"
+          awk '{ key=tolower($1); if (key=="content-type:" || key=="retry-after:" || key=="server:" || key=="via:" || key=="cf-ray:" || key=="x-request-id:" || key=="x-correlation-id:" || key=="x-render-routing:" || key=="x-render-origin-server:") print }' "$headers_file"
 
-          if [ -s "$body_file" ]; then
-            echo "Response body (first 4096 bytes):"
-            head -c 4096 "$body_file"
-            echo
+          # Log response size and JSON shape only; never log response values.
+          body_bytes="$(wc -c < "$body_file" | tr -d ' ')"
+          echo "Response body bytes: $body_bytes"
+          if jq -e . "$body_file" >/dev/null 2>&1; then
+            if jq -e 'type == "object"' "$body_file" >/dev/null 2>&1; then
+              echo "Response JSON top-level keys: $(jq -r 'keys | join(",")' "$body_file")"
+            else
+              echo "Response JSON shape: non-object"
+            fi
+          else
+            echo "Response JSON shape: invalid-or-non-JSON"
           fi
 
           if [ "$curl_exit" -ne 0 ]; then
