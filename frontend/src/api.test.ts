@@ -171,6 +171,7 @@ describe("API error formatting", () => {
             "Risk/reward 1.10 is below the 1.50 minimum.",
           ],
         },
+        diagnostics: expect.objectContaining({ category: "http" }),
         message: "Signal does not meet the configured preferences. Confidence 80.0% is below the 82.0% minimum. Risk/reward 1.10 is below the 1.50 minimum.",
       }),
     );
