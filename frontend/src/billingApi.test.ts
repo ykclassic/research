@@ -83,7 +83,7 @@ describe("entitlement API diagnostics", () => {
 
     try {
       await expect(getEntitlementsWithRetry(2, 0)).rejects.toEqual(
-        expect.objectContaining<ApiError>({
+        expect.objectContaining({
           name: "ApiError",
           status: 0,
           diagnostics: expect.objectContaining({
