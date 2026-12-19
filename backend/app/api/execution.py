@@ -117,11 +117,17 @@ async def post_simulation_account(
             currency=payload.currency,
             initial_equity=format(payload.initial_equity, "f"),
         )
-        rows = list_simulation_accounts(user_id=UUID(user.id))
-        row = next((item for item in rows if item["account_id"] == str(receipt.account_id)), None)
-        if row is None:
-            raise DataServiceError("Created simulation account could not be reloaded.")
-        return SimulationAccount.model_validate(row)
+        return SimulationAccount.model_validate({
+            "account_id": str(receipt.account_id),
+            "currency": receipt.currency,
+            "initial_equity": receipt.initial_equity,
+            "cash_balance": receipt.cash_balance,
+            "current_equity": receipt.current_equity,
+            "account_version": receipt.account_version,
+            "status": receipt.status,
+            "created_at": receipt.created_at,
+            "updated_at": receipt.updated_at,
+        })
     except DataServiceError as exc:
         raise HTTPException(
             status_code=409,
