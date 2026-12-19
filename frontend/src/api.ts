@@ -145,6 +145,18 @@ export class ApiError extends Error {
   }
 }
 
+function reportApiFailure(error: ApiError): void {
+  if (!error.diagnostics || typeof console === "undefined" || typeof console.warn !== "function") return;
+  console.warn("ProfitForge API request failed.", {
+    category: error.diagnostics.category,
+    method: error.diagnostics.method,
+    path: error.diagnostics.path,
+    status: error.status,
+    durationMs: error.diagnostics.durationMs,
+    requestId: error.diagnostics.requestId,
+  });
+}
+
 function formatApiErrorDetail(detail: unknown): string | null {
   if (typeof detail === "string" && detail.trim()) return detail.trim();
   if (typeof detail === "number" || typeof detail === "boolean") return String(detail);
@@ -216,7 +228,9 @@ async function requestCsrfToken(): Promise<string> {
     };
     if (!response.ok) {
       const error = await readApiError(response);
-      throw new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+      const apiError = new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+    reportApiFailure(apiError);
+    throw apiError;
     }
     const token = response.headers.get("X-CSRF-Token");
     if (!token) throw new ApiError("The API did not return a CSRF token.", 503, null, { ...diagnostics, category: "protocol" });
@@ -224,13 +238,15 @@ async function requestCsrfToken(): Promise<string> {
     return token;
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    throw new ApiError("Unable to retrieve the security token. Check your connection and try again.", 0, null, {
+    const apiError = new ApiError("Unable to retrieve the security token. Check your connection and try again.", 0, null, {
       category: "network",
       method: "GET",
       path: "/api/auth/csrf",
       durationMs: Date.now() - startedAt,
       requestId: null,
     });
+    reportApiFailure(apiError);
+    throw apiError;
   }
 }
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -273,7 +289,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       : category === "aborted"
         ? "The request was cancelled."
         : "Unable to reach the application server. Check your connection and try again.";
-    throw new ApiError(message, 0, null, { category, method, path: safePath, durationMs, requestId: null });
+    const apiError = new ApiError(message, 0, null, { category, method, path: safePath, durationMs, requestId: null });
+    reportApiFailure(apiError);
+    throw apiError;
   } finally {
     if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
     removeAbortListener?.();
@@ -299,7 +317,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     return await response.json() as T;
   } catch {
-    throw new ApiError("The application server returned an invalid response. Please retry; if the issue persists, contact support.", response.status, null, { ...diagnostics, category: "malformed_response" });
+    const apiError = new ApiError("The application server returned an invalid response. Please retry; if the issue persists, contact support.", response.status, null, { ...diagnostics, category: "malformed_response" });
+    reportApiFailure(apiError);
+    throw apiError;
   }
 }
 async function authenticatedMutation<T>(path: string, init: RequestInit): Promise<T> { if (!getStoredCsrf() && !getCookie("mr_csrf")) await requestCsrfToken(); try { return await request<T>(path, init); } catch (error) { if (error instanceof ApiError && error.status === 403 && error.message === "CSRF validation failed.") { storeCsrf(null); await requestCsrfToken(); return request<T>(path, init); } throw error; } }
