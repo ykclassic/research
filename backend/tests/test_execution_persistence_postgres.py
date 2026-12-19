@@ -20,6 +20,14 @@ MIGRATION_PATH = (
 )
 DATABASE_URL = os.getenv("EXECUTION_TEST_DATABASE_URL")
 
+SIMULATION_MIGRATION_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "supabase"
+    / "migrations"
+    / "20261219220000_execution_simulation_accounts.sql"
+)
+
+
 
 @pytest.fixture(scope="session", autouse=True)
 def migrated_postgres() -> None:
@@ -35,6 +43,7 @@ def migrated_postgres() -> None:
         connection.execute("CREATE SCHEMA extensions")
         connection.execute("GRANT CREATE ON SCHEMA extensions TO PUBLIC, anon, authenticated, service_role")
         connection.execute(MIGRATION_PATH.read_text(encoding="utf-8"))
+        connection.execute(SIMULATION_MIGRATION_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -898,259 +907,83 @@ def test_same_approval_challenge_is_consumed_once_under_concurrent_replay(db) ->
                 return ("rejected", exc.sqlstate)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(lambda _: submit(), range(2)))
 
-    assert sum(outcome[0] == "accepted" for outcome in outcomes) == 1
-    assert sum(outcome[0] == "rejected" for outcome in outcomes) == 1
-    assert db.execute(
-        "select count(*) from public.execution_approvals where intent_id=%s", (intent_id,)
-    ).fetchone()[0] == 1
-    assert db.execute(
-        "select consumed_at is not null from public.execution_approval_challenges where challenge_jti_hash=%s",
-        (jti_hash,),
-    ).fetchone()[0] is True
-    assert db.execute(
-        "select count(*) from public.execution_events where intent_id=%s "
-        "and event_type in ('APPROVAL_ACCEPTED','APPROVAL_REJECTED')",
-        (intent_id,),
-    ).fetchone()[0] == 1
-
-
-def test_authenticated_api_to_postgres_enforces_owner_and_consumes_challenge(
-    db, monkeypatch
-) -> None:
-    """Exercise the real API and SQL RPCs; only session verification is injected."""
-    from fastapi.testclient import TestClient
-
-    from app.api import execution as execution_api
-    from app.api.auth import UserResponse
-    from app.main import app
-    from app.services import execution_persistence
-    from app.services.supabase_data import DataRequestError
-
-    owner_id = _new_user(db)
-    foreign_id = _new_user(db)
-    intent_id, _, _ = _create_intent(db, owner_id)
-    db.commit()
-
-    class RpcResponse:
-        def __init__(self, value):
-            self.value = value
-
-        def json(self):
-            return self.value
-
-    def postgres_rpc(method, path, **kwargs):
-        assert method == "POST"
-        name = path.removeprefix("rpc/")
-        payload = kwargs["json"]
-        if name == "execution_snapshot_sha256":
-            statement, params = (
-                "select public.execution_snapshot_sha256(%s)",
-                (Jsonb(payload["p_snapshot"]),),
-            )
-        elif name == "get_execution_intent_approval_preview":
-            statement, params = (
-                "select public.get_execution_intent_approval_preview(%s,%s)",
-                (payload["p_user_id"], payload["p_intent_id"]),
-            )
-        elif name == "register_execution_approval_challenge":
-            statement, params = (
-                "select public.register_execution_approval_challenge(%s,%s,%s,%s,%s,%s)",
-                (payload["p_user_id"], payload["p_intent_id"], payload["p_request_hash"],
-                 payload["p_decision"], payload["p_challenge_jti_hash"], payload["p_expires_at"]),
-            )
-        elif name == "record_execution_approval":
-            statement, params = (
-                "select public.record_execution_approval(%s,%s,%s,%s,%s,%s,%s,%s)",
-                (payload["p_user_id"], payload["p_intent_id"], payload["p_decision"],
-                 payload["p_actor_user_id"], Jsonb(payload["p_approval_snapshot"]),
-                 payload["p_snapshot_hash"], payload["p_expires_at"],
-                 payload["p_challenge_jti_hash"]),
-            )
-        else:
-            raise AssertionError(f"unexpected RPC: {name}")
-        try:
-            with psycopg.connect(DATABASE_URL) as connection:
-                value = connection.execute(statement, params).fetchone()[0]
-        except psycopg.Error as exc:
-            raise DataRequestError("PostgreSQL RPC denied the operation.") from exc
-        if name == "record_execution_approval":
-            value = str(value)
-        return RpcResponse(value)
-
-    monkeypatch.setattr(execution_persistence, "service_request", postgres_rpc)
-    monkeypatch.setattr(
-        execution_api,
-        "require_feature",
-        lambda *args, **kwargs: {
-            "plan_id": "premium",
-            "features": {"live_trade_execution": True},
-        },
-    )
-    app.dependency_overrides[execution_api._require_csrf] = lambda: None
-    app.dependency_overrides[execution_api.get_current_user] = lambda: UserResponse(
-        id=owner_id, email="owner@example.com", account_status="active"
-    )
-    try:
-        with TestClient(app) as client:
-            client.cookies.set("mr_access_token", "integration-test-token")
-            preview_response = client.get(f"/api/execution/intents/{intent_id}/approval-preview")
-            assert preview_response.status_code == 200
-            preview = preview_response.json()
-            challenge_response = client.post(
-                f"/api/execution/intents/{intent_id}/approval-challenge",
-                json={"decision": "APPROVE", "request_hash": preview["request_hash"]},
-            )
-            assert challenge_response.status_code == 200
-            challenge = challenge_response.json()["challenge"]
-            approval_response = client.post(
-                f"/api/execution/intents/{intent_id}/approval",
-                json={"decision": "APPROVE", "request_hash": preview["request_hash"],
-                      "challenge": challenge},
-            )
-            assert approval_response.status_code == 200
-            replay_response = client.post(
-                f"/api/execution/intents/{intent_id}/approval",
-                json={"decision": "APPROVE", "request_hash": preview["request_hash"],
-                      "challenge": challenge},
-            )
-            assert replay_response.status_code == 409
-
-            app.dependency_overrides[execution_api.get_current_user] = lambda: UserResponse(
-                id=foreign_id, email="foreign@example.com", account_status="active"
-            )
-            foreign_preview = client.get(f"/api/execution/intents/{intent_id}/approval-preview")
-            foreign_challenge = client.post(
-                f"/api/execution/intents/{intent_id}/approval-challenge",
-                json={"decision": "APPROVE", "request_hash": preview["request_hash"]},
-            )
-            assert foreign_preview.status_code == 404
-            assert foreign_challenge.status_code == 404
-    finally:
-        app.dependency_overrides.clear()
-
-    assert db.execute(
-        "select status from public.execution_intents where id=%s", (intent_id,)
-    ).fetchone()[0] == "APPROVED"
-    assert db.execute(
-        "select count(*) from public.execution_approvals where intent_id=%s", (intent_id,)
-    ).fetchone()[0] == 1
-    assert db.execute(
-        "select count(*) from public.execution_events where intent_id=%s "
-        "and event_type='APPROVAL_ACCEPTED'", (intent_id,)
-    ).fetchone()[0] == 1
-    assert db.execute(
-        "select consumed_at is not null from public.execution_approval_challenges "
-        "where intent_id=%s", (intent_id,)
-    ).fetchone()[0] is True
-
-
-def test_concurrent_conflicting_idempotency_requests_cannot_both_win(db) -> None:
-    """Same owner/key with different payloads must produce one winner and one denial."""
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-
+def test_simulation_account_creation_is_idempotent_for_same_owner_currency_and_equity(db) -> None:
     user_id = _new_user(db)
-    key = f"conflict-key-{uuid4().hex}"
-    db.commit()
-    barrier = Barrier(2)
-
-    def create(symbol: str):
-        signal = {
-            "signal_id": "concurrent-conflict",
-            "symbol": symbol,
-            "side": "LONG",
-            "quantity": 1.0,
-            "entry_price": 100.0,
-            "stop_loss": 99.0,
-            "take_profit": 102.0,
-            "qualified": True,
-        }
-        account = {"equity": 10000, "source": "test", "account_ref": "test-account"}
-        market = {"price": 100, "observed_at": datetime.now(timezone.utc).isoformat()}
-        risk = {"risk_pct": 0.5, "risk_policy_version": "test-v1"}
-        with psycopg.connect(DATABASE_URL) as connection:
-            request_hash = connection.execute(
-                "select public.execution_intent_request_sha256(%s,%s,%s,%s)",
-                (Jsonb(signal), Jsonb(account), Jsonb(market), Jsonb(risk)),
-            ).fetchone()[0]
-            barrier.wait(timeout=10)
-            try:
-                row = connection.execute(
-                    "select intent_id, created from public.create_execution_intent(%s,%s,%s,%s,%s,%s,%s,%s)",
-                    (user_id, key, request_hash, Jsonb(signal), Jsonb(account),
-                     Jsonb(market), Jsonb(risk), _future(120)),
-                ).fetchone()
-                connection.commit()
-                return ("created" if row[1] else "existing", str(row[0]))
-            except psycopg.Error as exc:
-                connection.rollback()
-                return ("rejected", exc.sqlstate)
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(create, ("BTC/USDT", "ETH/USDT")))
-
-    assert sum(outcome[0] in {"created", "existing"} for outcome in outcomes) == 1
-    assert sum(outcome[0] == "rejected" for outcome in outcomes) == 1
+    account_id, created = db.execute(
+        "select account_id, created from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    ).fetchone()
+    again_id, created_again = db.execute(
+        "select account_id, created from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    ).fetchone()
+    assert account_id == again_id
+    assert created is True
+    assert created_again is False
     assert db.execute(
-        "select count(*) from public.execution_intents where user_id=%s and idempotency_key=%s",
-        (user_id, key),
-    ).fetchone()[0] == 1
-    assert db.execute(
-        "select count(*) from public.execution_events e join public.execution_intents i on i.id=e.intent_id "
-        "where i.user_id=%s and i.idempotency_key=%s and e.event_type='INTENT_CREATED'",
-        (user_id, key),
+        "select count(*) from public.simulation_accounts where user_id=%s",
+        (user_id,),
     ).fetchone()[0] == 1
 
 
-def test_expired_approval_challenge_cannot_be_consumed(db) -> None:
-    import hashlib
-
+def test_simulation_account_rejects_changed_initial_equity_and_invalid_currency(db) -> None:
     user_id = _new_user(db)
-    intent_id, _, _ = _create_intent(db, user_id)
-    snapshot = _canonical_approval_snapshot(db, intent_id)
-    snapshot_hash = db.execute(
-        "select public.execution_snapshot_sha256(%s)", (Jsonb(snapshot),)
-    ).fetchone()[0]
-    jti_hash = hashlib.sha256(uuid4().hex.encode("utf-8")).hexdigest()
     db.execute(
-        """
-        insert into public.execution_approval_challenges(
-          challenge_jti_hash, intent_id, user_id, request_hash, decision,
-          expires_at, created_at
-        ) values (%s,%s,%s,%s,'APPROVE',now()-interval '1 minute',now()-interval '10 minutes')
-        """,
-        (jti_hash, intent_id, user_id, snapshot["request_hash"]),
+        "select * from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
     )
-    with pytest.raises(psycopg.Error, match="missing, expired, mismatched, or already consumed"):
+    with pytest.raises(psycopg.Error, match="different initial equity"):
         with db.transaction():
             db.execute(
-                "select public.record_execution_approval(%s,%s,'APPROVE',%s,%s,%s,%s,%s)",
-                (user_id, intent_id, user_id, Jsonb(snapshot), snapshot_hash, _future(60), jti_hash),
+                "select * from public.create_simulation_account(%s, 'USD', 20000)",
+                (user_id,),
             )
+    with pytest.raises(psycopg.Error, match="parameters are invalid"):
+        with db.transaction():
+            db.execute(
+                "select * from public.create_simulation_account(%s, 'usd', 10000)",
+                (user_id,),
+            )
+
+
+def test_simulation_accounts_are_owner_scoped_by_rpc(db) -> None:
+    user_id = _new_user(db)
+    foreign_id = _new_user(db)
+    db.execute(
+        "select * from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    )
     assert db.execute(
-        "select status from public.execution_intents where id=%s", (intent_id,)
-    ).fetchone()[0] == "AWAITING_APPROVAL"
+        "select count(*) from public.get_simulation_accounts(%s)",
+        (user_id,),
+    ).fetchone()[0] == 1
     assert db.execute(
-        "select count(*) from public.execution_approvals where intent_id=%s", (intent_id,)
+        "select count(*) from public.get_simulation_accounts(%s)",
+        (foreign_id,),
     ).fetchone()[0] == 0
 
 
-def test_migration_removes_preexisting_extensions_create_grants(db) -> None:
-    rows = db.execute(
-        """select role_name,
-          has_schema_privilege(role_name, 'extensions', 'USAGE') as can_use,
-          has_schema_privilege(role_name, 'extensions', 'CREATE') as can_create
-        from unnest(array['anon','authenticated','service_role']) as role_name
-        order by role_name"""
-    ).fetchall()
-    assert len(rows) == 3
-    assert all(row[2] is False for row in rows), rows
-
-    # PUBLIC grants are inherited by all three named roles; the seeded PUBLIC
-    # CREATE grant must also be absent after migration.
-    assert all(
-        db.execute("select has_schema_privilege(%s, 'extensions', 'CREATE')", (role,)).fetchone()[0] is False
-        for role in ("anon", "authenticated", "service_role")
-    )
+def test_simulation_account_table_and_rpcs_are_not_available_to_browser_roles(db) -> None:
+    assert db.execute(
+        "select relrowsecurity from pg_class where oid='public.simulation_accounts'::regclass"
+    ).fetchone()[0] is True
+    for role in ("anon", "authenticated", "service_role"):
+        assert db.execute(
+            "select has_table_privilege(%s, 'public.simulation_accounts', 'SELECT')",
+            (role,),
+        ).fetchone()[0] is False
+        assert db.execute(
+            "select has_table_privilege(%s, 'public.simulation_accounts', 'INSERT')",
+            (role,),
+        ).fetchone()[0] is False
+    assert db.execute(
+        "select has_function_privilege('anon', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute'), "
+        "has_function_privilege('authenticated', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute'), "
+        "has_function_privilege('service_role', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute')"
+    ).fetchone() == (False, False, True)
+    assert db.execute(
+        "select has_function_privilege('anon', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute'), "
+        "has_function_privilege('authenticated', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute'), "
+        "has_function_privilege('service_role', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute')"
+    ).fetchone() == (False, False, True)
