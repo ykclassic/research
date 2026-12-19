@@ -203,7 +203,36 @@ const CSRF_STORAGE_KEY = "mr_csrf_token";
 function getCookie(name: string): string | null { const encodedName = `${encodeURIComponent(name)}=`; const cookie = document.cookie.split(";").map(item => item.trim()).find(item => item.startsWith(encodedName)); return cookie ? decodeURIComponent(cookie.slice(encodedName.length)) : null; }
 function getStoredCsrf(): string | null { try { return window.sessionStorage.getItem(CSRF_STORAGE_KEY); } catch { return null; } }
 function storeCsrf(token: string | null): void { try { if (token) window.sessionStorage.setItem(CSRF_STORAGE_KEY, token); else window.sessionStorage.removeItem(CSRF_STORAGE_KEY); } catch {} }
-async function requestCsrfToken(): Promise<string> { const response = await fetch(`${API_BASE}/api/auth/csrf`, { method: "GET", credentials: "include" }); if (!response.ok) { const error = await readApiError(response); throw new ApiError(error.message, response.status, error.detail); } const token = response.headers.get("X-CSRF-Token"); if (!token) throw new ApiError("The API did not return a CSRF token.", 503); storeCsrf(token); return token; }
+async function requestCsrfToken(): Promise<string> {
+  const startedAt = Date.now();
+  try {
+    const response = await fetch(`${API_BASE}/api/auth/csrf`, { method: "GET", credentials: "include" });
+    const diagnostics: ApiRequestDiagnostics = {
+      category: response.ok ? "protocol" : "http",
+      method: "GET",
+      path: "/api/auth/csrf",
+      durationMs: Date.now() - startedAt,
+      requestId: response.headers.get("X-Request-ID") ?? response.headers.get("X-Correlation-ID"),
+    };
+    if (!response.ok) {
+      const error = await readApiError(response);
+      throw new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+    }
+    const token = response.headers.get("X-CSRF-Token");
+    if (!token) throw new ApiError("The API did not return a CSRF token.", 503, null, { ...diagnostics, category: "protocol" });
+    storeCsrf(token);
+    return token;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError("Unable to retrieve the security token. Check your connection and try again.", 0, null, {
+      category: "network",
+      method: "GET",
+      path: "/api/auth/csrf",
+      durationMs: Date.now() - startedAt,
+      requestId: null,
+    });
+  }
+}
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase();
   const safePath = path.split("?")[0] || "/";
