@@ -233,7 +233,11 @@ async function requestCsrfToken(): Promise<string> {
     throw apiError;
     }
     const token = response.headers.get("X-CSRF-Token");
-    if (!token) throw new ApiError("The API did not return a CSRF token.", 503, null, { ...diagnostics, category: "protocol" });
+    if (!token) {
+      const apiError = new ApiError("The API did not return a CSRF token.", 503, null, { ...diagnostics, category: "protocol" });
+      reportApiFailure(apiError);
+      throw apiError;
+    }
     storeCsrf(token);
     return token;
   } catch (error) {
@@ -309,7 +313,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const error = await readApiError(response);
-    throw new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+    const apiError = new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+    reportApiFailure(apiError);
+    throw apiError;
   }
   const responseCsrf = response.headers.get("X-CSRF-Token");
   if (responseCsrf) storeCsrf(responseCsrf);
