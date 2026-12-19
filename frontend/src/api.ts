@@ -121,15 +121,27 @@ export interface PortfolioPosition { id: string; user_id: string; symbol: string
 export interface PortfolioPositionSnapshot { position: PortfolioPosition; current_price: number | null; market_value: number; unrealized_pnl: number | null; pnl_percent: number | null; quote_status: string; quote_timestamp: string | null; }
 export interface PortfolioSummary { calculated_at: string; position_count: number; invested_value: number; gross_exposure: number; net_exposure: number; unrealized_pnl: number; unrealized_pnl_percent: number | null; max_position_concentration_percent: number; portfolio_drawdown_percent: number; risk_flags: string[]; positions: PortfolioPositionSnapshot[]; }
 export interface PortfolioScenario { price_change_percent: number; projected_unrealized_pnl: number; projected_pnl_delta: number; projected_gross_exposure: number; affected_positions: number; }
+export type ApiFailureCategory = "http" | "network" | "timeout" | "aborted" | "malformed_response" | "protocol";
+
+export interface ApiRequestDiagnostics {
+  category: ApiFailureCategory;
+  method: string;
+  path: string;
+  durationMs: number;
+  requestId: string | null;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: unknown;
+  readonly diagnostics: ApiRequestDiagnostics | null;
 
-  constructor(message: string, status: number, detail: unknown = null) {
+  constructor(message: string, status: number, detail: unknown = null, diagnostics: ApiRequestDiagnostics | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.diagnostics = diagnostics;
   }
 }
 
@@ -192,7 +204,75 @@ function getCookie(name: string): string | null { const encodedName = `${encodeU
 function getStoredCsrf(): string | null { try { return window.sessionStorage.getItem(CSRF_STORAGE_KEY); } catch { return null; } }
 function storeCsrf(token: string | null): void { try { if (token) window.sessionStorage.setItem(CSRF_STORAGE_KEY, token); else window.sessionStorage.removeItem(CSRF_STORAGE_KEY); } catch {} }
 async function requestCsrfToken(): Promise<string> { const response = await fetch(`${API_BASE}/api/auth/csrf`, { method: "GET", credentials: "include" }); if (!response.ok) { const error = await readApiError(response); throw new ApiError(error.message, response.status, error.detail); } const token = response.headers.get("X-CSRF-Token"); if (!token) throw new ApiError("The API did not return a CSRF token.", 503); storeCsrf(token); return token; }
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> { const headers = new Headers(init.headers); if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json"); if (init.method && init.method !== "GET") { const csrf = getStoredCsrf() ?? getCookie("mr_csrf"); if (csrf) headers.set("X-CSRF-Token", csrf); } const controller = new AbortController(); const timeoutMs = path.startsWith("/api/ai-research/") ? AI_REQUEST_TIMEOUT_MS : path.startsWith("/api/signals/") ? SIGNAL_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS; let timeoutId: ReturnType<typeof setTimeout> | undefined; let removeAbortListener: (() => void) | undefined; if (init.signal) { if (init.signal.aborted) controller.abort(init.signal.reason); else { const abort = () => controller.abort(init.signal?.reason); init.signal.addEventListener("abort", abort, { once: true }); removeAbortListener = () => init.signal?.removeEventListener("abort", abort); } } timeoutId = globalThis.setTimeout(() => controller.abort(), timeoutMs); let response: Response; try { response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include", signal: controller.signal }); } catch (error) { if (error instanceof DOMException && error.name === "AbortError") throw new ApiError(`The application server did not respond within ${timeoutMs / 1000} seconds. Check the API deployment and try again.`, 0); throw new ApiError("Unable to reach the application server. Check your connection and try again.", 0); } finally { if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId); removeAbortListener?.(); } if (!response.ok) { const error = await readApiError(response); throw new ApiError(error.message, response.status, error.detail); } const responseCsrf = response.headers.get("X-CSRF-Token"); if (responseCsrf) storeCsrf(responseCsrf); if (response.status === 204) return undefined as T; return await response.json() as T; }
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const safePath = path.split("?")[0] || "/";
+  const startedAt = Date.now();
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  if (method !== "GET") {
+    const csrf = getStoredCsrf() ?? getCookie("mr_csrf");
+    if (csrf) headers.set("X-CSRF-Token", csrf);
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = path.startsWith("/api/ai-research/") ? AI_REQUEST_TIMEOUT_MS : path.startsWith("/api/signals/") ? SIGNAL_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let removeAbortListener: (() => void) | undefined;
+  if (init.signal) {
+    if (init.signal.aborted) controller.abort(init.signal.reason);
+    else {
+      const abort = () => controller.abort(init.signal?.reason);
+      init.signal.addEventListener("abort", abort, { once: true });
+      removeAbortListener = () => init.signal?.removeEventListener("abort", abort);
+    }
+  }
+  timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, { ...init, headers, credentials: "include", signal: controller.signal });
+  } catch (error) {
+    const category: ApiFailureCategory = timedOut ? "timeout" : controller.signal.aborted ? "aborted" : "network";
+    const durationMs = Date.now() - startedAt;
+    const message = category === "timeout"
+      ? `The application server did not respond within ${timeoutMs / 1000} seconds. Check the API deployment and try again.`
+      : category === "aborted"
+        ? "The request was cancelled."
+        : "Unable to reach the application server. Check your connection and try again.";
+    throw new ApiError(message, 0, null, { category, method, path: safePath, durationMs, requestId: null });
+  } finally {
+    if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
+    removeAbortListener?.();
+  }
+
+  const durationMs = Date.now() - startedAt;
+  const requestId = response.headers.get("X-Request-ID") ?? response.headers.get("X-Correlation-ID");
+  const diagnostics: ApiRequestDiagnostics = {
+    category: response.ok ? "protocol" : "http",
+    method,
+    path: safePath,
+    durationMs,
+    requestId,
+  };
+
+  if (!response.ok) {
+    const error = await readApiError(response);
+    throw new ApiError(error.message, response.status, error.detail, { ...diagnostics, category: "http" });
+  }
+  const responseCsrf = response.headers.get("X-CSRF-Token");
+  if (responseCsrf) storeCsrf(responseCsrf);
+  if (response.status === 204) return undefined as T;
+  try {
+    return await response.json() as T;
+  } catch {
+    throw new ApiError("The application server returned an invalid response. Please retry; if the issue persists, contact support.", response.status, null, { ...diagnostics, category: "malformed_response" });
+  }
+}
 async function authenticatedMutation<T>(path: string, init: RequestInit): Promise<T> { if (!getStoredCsrf() && !getCookie("mr_csrf")) await requestCsrfToken(); try { return await request<T>(path, init); } catch (error) { if (error instanceof ApiError && error.status === 403 && error.message === "CSRF validation failed.") { storeCsrf(null); await requestCsrfToken(); return request<T>(path, init); } throw error; } }
 export async function register(email: string, password: string): Promise<User> { return request<User>("/api/auth/register", { method: "POST", body: JSON.stringify({ email, password }) }); }
 export async function login(email: string, password: string): Promise<User> { storeCsrf(null); const user = await request<User>("/api/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }); await requestCsrfToken(); return user; }
