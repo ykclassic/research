@@ -1302,10 +1302,14 @@ def test_simulation_trade_open_is_owner_scoped_and_idempotent(db) -> None:
     key = f"paper-trade-{uuid4().hex}"
     trade_id, created, status = _open_simulation_trade(db, user_id, account_id, key=key)
     again_id, created_again, again_status = _open_simulation_trade(db, user_id, account_id, key=key)
+    refreshed_id, refreshed_created, _ = _open_simulation_trade(
+        db, user_id, account_id, key=key, entry="99900",
+    )
 
-    assert trade_id == again_id
+    assert trade_id == again_id == refreshed_id
     assert created is True
     assert created_again is False
+    assert refreshed_created is False
     assert status == again_status == "OPEN"
     assert db.execute(
         "select count(*) from public.simulation_trade_events where trade_id=%s and event_type='TRADE_OPENED'",
