@@ -111,10 +111,11 @@ export default function PaperTradingPage({
       const normalized = symbol.trim().toUpperCase();
       const quotes = await getQuotes([normalized], true);
       const quote = quotes.find((item) => item.symbol === normalized);
-      const observedAt = quote?.observed_at ?? quote?.timestamp;
+      const observedAt = quote?.provider_timestamp ?? quote?.timestamp;
       const age = observedAt ? (Date.now() - new Date(observedAt).getTime()) / 1000 : Infinity;
-      if (!quote || quote.status !== "LIVE" || quote.price == null || quote.price <= 0 ||
-          !quote.source || !Number.isFinite(age) || age < -2 || age > 15) {
+      if (!quote || quote.status !== "LIVE" || quote.freshness_status !== "FRESH" ||
+          quote.price == null || quote.price <= 0 || !quote.source ||
+          !Number.isFinite(age) || age < -2 || age > 15) {
         throw new Error("A fresh LIVE provider quote is required. Refresh the market data and review again.");
       }
       setReviewedQuote(quote);
@@ -303,7 +304,7 @@ export default function PaperTradingPage({
                   <ShieldCheck size={16} />
                   <div>
                     <strong>Review before confirmation: {reviewedQuote.symbol} · {reviewedQuote.price}</strong>
-                    <span>Source: {reviewedQuote.source} · Observed: {new Date(reviewedQuote.observed_at ?? reviewedQuote.timestamp ?? "").toLocaleString()}</span>
+                    <span>Source: {reviewedQuote.source} · Observed: {new Date(reviewedQuote.provider_timestamp ?? reviewedQuote.timestamp ?? "").toLocaleString()}</span>
                     <span>Server will reject submission if its fresh price differs by more than 0.05%.</span>
                   </div>
                   <button type="submit" disabled={busy}>Confirm &amp; open simulated trade</button>
