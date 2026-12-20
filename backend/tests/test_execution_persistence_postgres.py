@@ -1429,14 +1429,28 @@ def test_simulation_trade_rpcs_are_not_directly_available_to_browser_roles(db) -
         ).fetchone() == (False, False, True)
 
 
-def test_simulation_trade_enforces_five_open_trade_cap(db) -> None:
+def test_simulation_trade_enforces_five_open_trade_cap_and_idempotent_replay(db) -> None:
     user_id = _new_user(db)
     account_id = _create_simulation_account(db, user_id)
-    for _ in range(5):
+    first_key = f"paper-trade-{uuid4().hex}"
+    first_id, first_created, _ = _open_simulation_trade(
+        db, user_id, account_id, key=first_key, quantity="0.001",
+    )
+    assert first_created is True
+    for _ in range(4):
         _open_simulation_trade(
             db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
             quantity="0.001",
         )
+
+    # A retry for an already-created order returns its original result even
+    # when the account has since reached its open-trade limit.
+    replay_id, replay_created, _ = _open_simulation_trade(
+        db, user_id, account_id, key=first_key, quantity="0.001",
+    )
+    assert replay_id == first_id
+    assert replay_created is False
+
     with pytest.raises(psycopg.Error, match="five open trade limit"):
         with db.transaction():
             _open_simulation_trade(
