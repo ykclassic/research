@@ -43,7 +43,7 @@ def _trade_row(status: str = "OPEN") -> dict:
     return {
         "trade_id": str(TRADE_ID),
         "account_id": str(ACCOUNT_ID),
-        "symbol": "BTC/USD",
+        "symbol": "BTC/USDT",
         "side": "LONG",
         "quantity": "0.01",
         "entry_price": "100000",
@@ -79,7 +79,7 @@ def test_create_paper_trade_uses_server_quote_and_simulation_entitlement(
         "/api/execution/simulation/trades",
         json={
             "account_id": str(ACCOUNT_ID),
-            "symbol": "BTC/USD",
+            "symbol": "BTC/USDT",
             "side": "LONG",
             "quantity": "0.01",
             "expected_entry_price": "100000",
@@ -91,10 +91,11 @@ def test_create_paper_trade_uses_server_quote_and_simulation_entitlement(
 
     assert response.status_code == 201
     assert response.json()["trade_id"] == str(TRADE_ID)
-    assert quote_calls == ["BTC/USD"]
+    assert quote_calls == ["BTC/USDT"]
     assert open_calls[0]["user_id"] == UUID(USER.id)
     assert open_calls[0]["entry_price"] == Decimal("100000")
     assert open_calls[0]["expected_entry_price"] == Decimal("100000")
+    assert open_calls[0]["quote_currency"] == "USDT"
     assert open_calls[0]["idempotency_key"] == "paper-trade-test-key-0001"
     assert seen == ["paper_trade_simulation"]
 
