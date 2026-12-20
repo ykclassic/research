@@ -39,7 +39,7 @@ export default function PaperTradingPage({
   const [error, setError] = useState<string | null>(null);
   const [currency, setCurrency] = useState("USD");
   const [initialEquity, setInitialEquity] = useState("");
-  const [symbol, setSymbol] = useState("BTC/USD");
+  const [symbol, setSymbol] = useState("BTC/USDT");
   const [side, setSide] = useState<"LONG" | "SHORT">("LONG");
   const [quantity, setQuantity] = useState("");
   const [stopLoss, setStopLoss] = useState("");
@@ -264,6 +264,7 @@ export default function PaperTradingPage({
                   <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
                     <option value="USD">USD</option><option value="EUR">EUR</option>
                     <option value="GBP">GBP</option><option value="NGN">NGN</option>
+                    <option value="USDT">USDT</option>
                   </select>
                 </label>
                 <label>Starting balance
