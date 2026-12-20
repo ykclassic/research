@@ -11,6 +11,7 @@ from app.api import execution as execution_api
 from app.api.auth import UserResponse
 from app.main import app
 from app.services.entitlement import FeatureNotEntitledError
+from app.services.supabase_data import DataConflictError, DataUnavailableError
 
 
 USER = UserResponse(
@@ -189,3 +190,38 @@ def test_simulation_account_creation_does_not_call_live_execution_entitlement(
 
     assert response.status_code == 201
     assert seen == ["paper_trade_simulation"]
+
+
+
+def test_simulation_account_conflict_returns_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def conflict(**kwargs):
+        raise DataConflictError("account already exists")
+
+    monkeypatch.setattr(execution_api, "create_simulation_account", conflict)
+    response = client.post(
+        "/api/execution/simulation/accounts",
+        json={"currency": "USD", "initial_equity": "10000"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "A simulation account with this currency already exists with different initialization details."
+    )
+
+
+def test_simulation_account_storage_failure_returns_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unavailable(**kwargs):
+        raise DataUnavailableError("database unavailable")
+
+    monkeypatch.setattr(execution_api, "create_simulation_account", unavailable)
+    response = client.post(
+        "/api/execution/simulation/accounts",
+        json={"currency": "USD", "initial_equity": "10000"},
+    )
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Simulation account storage is temporarily unavailable."
