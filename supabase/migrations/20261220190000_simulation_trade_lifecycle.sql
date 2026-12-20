@@ -141,6 +141,17 @@ begin
     raise exception 'simulation account is unavailable' using errcode = '42501';
   end if;
 
+  -- The v1 ledger has no FX conversion. Risk and equity must share the same
+  -- quote currency; symbols without a pair suffix are treated as USD-quoted.
+  v_quote_currency := case
+    when position('/' in p_symbol) > 0 then upper(split_part(p_symbol, '/', 2))
+    else 'USD'
+  end;
+  if v_account.currency <> v_quote_currency then
+    raise exception 'simulation account currency must match the instrument quote currency'
+      using errcode = '22023';
+  end if;
+
   if v_risk_per_unit * p_quantity > v_account.current_equity * 0.0075 then
     raise exception 'simulation trade exceeds the 0.75 percent per-trade risk limit' using errcode = '22023';
   end if;
