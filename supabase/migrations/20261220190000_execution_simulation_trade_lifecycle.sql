@@ -114,6 +114,7 @@ declare
   v_created boolean := false;
   v_risk_per_unit numeric;
   v_reward_per_unit numeric;
+  v_open_notional numeric;
 begin
   if p_user_id is null or p_account_id is null
      or p_idempotency_key is null or char_length(p_idempotency_key) not between 16 and 128
@@ -193,6 +194,18 @@ begin
   if v_account.currency <> p_quote_currency then
     raise exception 'simulation account currency must match the instrument quote currency'
       using errcode = '22023';
+  end if;
+
+  -- v1 has no margin model; gross open notional must remain within realized account equity.
+  select coalesce(sum(t.entry_price * t.quantity), 0)
+    into v_open_notional
+    from public.simulation_trades t
+    where t.user_id = p_user_id
+      and t.account_id = p_account_id
+      and t.status = 'OPEN';
+
+  if v_open_notional + (p_entry_price * p_quantity) > v_account.current_equity then
+    raise exception 'simulation trade exceeds the 1x gross notional exposure limit' using errcode = '22023';
   end if;
 
   if v_risk_per_unit * p_quantity > v_account.current_equity * 0.0075 then
