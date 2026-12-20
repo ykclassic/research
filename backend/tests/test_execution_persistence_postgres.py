@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
 
@@ -1337,7 +1338,7 @@ def test_simulation_trade_enforces_reward_risk_and_per_trade_risk(db) -> None:
             )
 
 
-def test_simulation_trade_enforces_aggregate_open_risk_and_open_trade_cap(db) -> None:
+def test_simulation_trade_enforces_aggregate_open_risk(db) -> None:
     user_id = _new_user(db)
     account_id = _create_simulation_account(db, user_id)
     for _ in range(2):
@@ -1426,3 +1427,19 @@ def test_simulation_trade_rpcs_are_not_directly_available_to_browser_roles(db) -
             "has_function_privilege('service_role', %s::regprocedure, 'execute')",
             (signature, signature, signature),
         ).fetchone() == (False, False, True)
+
+
+def test_simulation_trade_enforces_five_open_trade_cap(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    for _ in range(5):
+        _open_simulation_trade(
+            db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+            quantity="0.001",
+        )
+    with pytest.raises(psycopg.Error, match="five open trade limit"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                quantity="0.001",
+            )
