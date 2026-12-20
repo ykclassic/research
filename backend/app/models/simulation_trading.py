@@ -40,6 +40,7 @@ class SimulationTrade(BaseModel):
     trade_id: UUID
     account_id: UUID
     symbol: str
+    quote_currency: str
     side: Literal["LONG", "SHORT"]
     quantity: Decimal
     entry_price: Decimal
