@@ -1403,6 +1403,13 @@ def test_simulation_trade_close_updates_realized_equity_once(db) -> None:
     assert account[1] == Decimal("10010.0000000000")
     assert account[2] == 2
 
+    close_event = db.execute(
+        "select event_data from public.simulation_trade_events where trade_id=%s and event_type='TRADE_CLOSED'",
+        (trade_id,),
+    ).fetchone()[0]
+    assert close_event["quote_source"] == "test-provider"
+    assert close_event["quote_observed_at"]
+
     with pytest.raises(psycopg.Error, match="open simulation trade is unavailable"):
         with db.transaction():
             db.execute(
