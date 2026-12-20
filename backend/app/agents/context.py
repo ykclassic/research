@@ -10,12 +10,15 @@ from app.models.signal import CryptoSignal
 
 
 class SignalAnalysisContext(BaseModel):
-    """Immutable, request-scoped context shared by specialist agents."""
+    """Frozen, request-scoped context shared with one specialist at a time.
+
+    The contained CryptoSignal has nested dictionaries, so the orchestrator
+    supplies a deep copy to each agent rather than sharing mutable internals.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     analysis_id: str = Field(default_factory=lambda: str(uuid4()))
-    user_id: str | None = None
     signal: CryptoSignal
     decision: SignalDecision
     engine_kind: str = Field(pattern=r"^(standard|enhanced)$")
