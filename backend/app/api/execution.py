@@ -28,7 +28,7 @@ from app.services.execution_persistence import (
     create_simulation_account,
     list_simulation_accounts,
 )
-from app.services.supabase_data import DataServiceError
+from app.services.supabase_data import DataConflictError, DataServiceError
 
 router = APIRouter(prefix="/api/execution", tags=["execution"])
 
@@ -128,10 +128,15 @@ async def post_simulation_account(
             "created_at": receipt.created_at,
             "updated_at": receipt.updated_at,
         })
-    except DataServiceError as exc:
+    except DataConflictError as exc:
         raise HTTPException(
             status_code=409,
-            detail="Simulation account could not be created. Check whether an account with this currency already exists.",
+            detail="A simulation account with this currency already exists with different initialization details.",
+        ) from exc
+    except DataServiceError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Simulation account storage is temporarily unavailable.",
         ) from exc
 
 @router.post("/order", response_model=ExecutionResult)
