@@ -78,6 +78,7 @@ create or replace function public.open_simulation_trade(
   p_side text,
   p_quantity numeric,
   p_entry_price numeric,
+  p_expected_entry_price numeric,
   p_stop_loss numeric,
   p_take_profit numeric,
   p_quote_source text,
@@ -118,6 +119,7 @@ begin
      or p_side is null or p_side not in ('LONG', 'SHORT')
      or p_quantity is null or p_quantity::text in ('NaN', 'Infinity', '-Infinity') or p_quantity <= 0
      or p_entry_price is null or p_entry_price::text in ('NaN', 'Infinity', '-Infinity') or p_entry_price <= 0
+     or p_expected_entry_price is null or p_expected_entry_price::text in ('NaN', 'Infinity', '-Infinity') or p_expected_entry_price <= 0
      or p_stop_loss is null or p_stop_loss::text in ('NaN', 'Infinity', '-Infinity') or p_stop_loss <= 0
      or p_take_profit is null or p_take_profit::text in ('NaN', 'Infinity', '-Infinity') or p_take_profit <= 0
      or p_quote_source is null or char_length(p_quote_source) not between 1 and 100
@@ -149,6 +151,11 @@ begin
       v_trade.status, v_trade.quote_source, v_trade.quote_observed_at,
       v_trade.pricing_model, v_trade.opened_at;
     return;
+  end if;
+
+  if abs((p_entry_price - p_expected_entry_price) / p_expected_entry_price) > 0.0005 then
+    raise exception 'provider price moved more than 0.05 percent from the reviewed price'
+      using errcode = '22023';
   end if;
 
   if p_side = 'LONG' then
@@ -353,7 +360,7 @@ alter table public.simulation_trades owner to execution_persistence_owner;
 alter table public.simulation_trade_events owner to execution_persistence_owner;
 alter function public.reject_simulation_trade_event_mutation()
   owner to execution_persistence_owner;
-alter function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)
+alter function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)
   owner to execution_persistence_owner;
 alter function public.list_simulation_trades(uuid,uuid)
   owner to execution_persistence_owner;
@@ -362,13 +369,13 @@ alter function public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,
 
 revoke all on function public.reject_simulation_trade_event_mutation()
   from public, anon, authenticated, service_role;
-revoke all on function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)
+revoke all on function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)
   from public, anon, authenticated;
 revoke all on function public.list_simulation_trades(uuid,uuid)
   from public, anon, authenticated;
 revoke all on function public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,text)
   from public, anon, authenticated;
-grant execute on function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)
+grant execute on function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)
   to service_role;
 grant execute on function public.list_simulation_trades(uuid,uuid)
   to service_role;
