@@ -94,6 +94,7 @@ def test_create_paper_trade_uses_server_quote_and_simulation_entitlement(
     assert quote_calls == ["BTC/USD"]
     assert open_calls[0]["user_id"] == UUID(USER.id)
     assert open_calls[0]["entry_price"] == Decimal("100000")
+    assert open_calls[0]["expected_entry_price"] == Decimal("100000")
     assert open_calls[0]["idempotency_key"] == "paper-trade-test-key-0001"
     assert seen == ["paper_trade_simulation"]
 
