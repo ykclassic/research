@@ -1268,6 +1268,7 @@ def _open_simulation_trade(
     *,
     key: str | None = None,
     symbol: str = "BTC/USD",
+    quote_currency: str = "USD",
     side: str = "LONG",
     quantity: str = "0.01",
     entry: str = "100000",
@@ -1278,13 +1279,14 @@ def _open_simulation_trade(
 ):
     return db.execute(
         """select trade_id, created, status from public.open_simulation_trade(
-          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
         )""",
         (
             user_id,
             account_id,
             key or f"paper-trade-{uuid4().hex}",
             symbol,
+            quote_currency,
             side,
             quantity,
             entry,
@@ -1423,7 +1425,7 @@ def test_simulation_trade_rpcs_are_not_directly_available_to_browser_roles(db) -
             ).fetchone()[0] is False
 
     for signature in (
-        "public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)",
+        "public.open_simulation_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)",
         "public.list_simulation_trades(uuid,uuid)",
         "public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,text)",
     ):
@@ -1482,3 +1484,15 @@ def test_simulation_trade_event_ledger_is_append_only(db) -> None:
                 "delete from public.simulation_trade_events where trade_id=%s",
                 (trade_id,),
             )
+
+
+def test_simulation_account_supports_usdt_quote_currency_without_conversion(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id, currency="USDT")
+    trade_id, created, status = _open_simulation_trade(
+        db, user_id, account_id, symbol="BTC/USDT", quote_currency="USDT",
+        quantity="0.001",
+    )
+    assert trade_id is not None
+    assert created is True
+    assert status == "OPEN"
