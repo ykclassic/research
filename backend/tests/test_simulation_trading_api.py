@@ -122,7 +122,7 @@ def test_close_paper_trade_uses_fresh_server_quote(
 ) -> None:
     test_client, seen = client
     async def quote(symbol: str):
-        assert symbol == "BTC/USD"
+        assert symbol == "BTC/USDT"
         return Decimal("101000"), "kraken_public", OBSERVED
 
     close_calls: list[dict] = []
