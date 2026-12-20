@@ -15,11 +15,12 @@ class SimulationTradeCreate(BaseModel):
     symbol: str = Field(min_length=3, max_length=32)
     side: Literal["LONG", "SHORT"]
     quantity: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
+    expected_entry_price: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
     stop_loss: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
     take_profit: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
     idempotency_key: str = Field(min_length=16, max_length=128)
 
-    @field_validator("quantity", "stop_loss", "take_profit")
+    @field_validator("quantity", "expected_entry_price", "stop_loss", "take_profit")
     @classmethod
     def finite_values(cls, value: Decimal) -> Decimal:
         if not value.is_finite() or value <= 0:
