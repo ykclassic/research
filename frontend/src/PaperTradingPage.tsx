@@ -12,6 +12,7 @@ import {
   SimulationAccount,
   SimulationTrade,
   User,
+  CryptoSignal,
 } from "./api";
 
 function amount(value: string, currency: string): string {
@@ -27,10 +28,14 @@ export default function PaperTradingPage({
   user,
   onLogout,
   setPage,
+  initialSignal,
+  onInitialSignalApplied,
 }: {
   user: User;
   onLogout: () => void;
-  setPage: (page: any) => void;
+  setPage: (page: "market" | "signals" | "portfolio") => void;
+  initialSignal?: CryptoSignal | null;
+  onInitialSignalApplied?: () => void;
 }) {
   const [accounts, setAccounts] = useState<SimulationAccount[]>([]);
   const [accountId, setAccountId] = useState("");
@@ -50,6 +55,17 @@ export default function PaperTradingPage({
   const [tradeIdempotencyKey, setTradeIdempotencyKey] = useState<string | null>(null);
 
   const selectedAccount = accounts.find((account) => account.account_id === accountId) ?? null;
+
+  useEffect(() => {
+    if (!initialSignal) return;
+    setSymbol(initialSignal.symbol);
+    setSide(initialSignal.signal === "SELL" || initialSignal.signal === "STRONG_SELL" ? "SHORT" : "LONG");
+    setStopLoss(initialSignal.stop_loss == null ? "" : String(initialSignal.stop_loss));
+    setTakeProfit(initialSignal.take_profit == null ? "" : String(initialSignal.take_profit));
+    setReviewedQuote(null);
+    setTradeIdempotencyKey(null);
+    onInitialSignalApplied?.();
+  }, [initialSignal, onInitialSignalApplied]);
 
   const load = useCallback(async (force = false) => {
     try {
@@ -285,6 +301,15 @@ export default function PaperTradingPage({
             <div className="panel-head">
               <div><h3>Open a paper trade</h3><span>Entry is taken from the server-side provider quote, not a client-supplied price.</span></div>
             </div>
+            {initialSignal && (
+              <div className="eligibility" role="status">
+                <ShieldCheck size={16} />
+                <div>
+                  <strong>Signal details loaded: {initialSignal.symbol} · {initialSignal.signal}</strong>
+                  <span>Stop loss and take profit were prefilled from the qualified signal. Enter position quantity, review a fresh provider price, and confirm the simulated trade.</span>
+                </div>
+              </div>
+            )}
             <form className="inline-form" onSubmit={submitTrade}>
               <label>Symbol
                 <input value={symbol} onChange={(event) => { setSymbol(event.target.value); invalidateReview(); }} required maxLength={32} />
