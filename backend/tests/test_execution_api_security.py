@@ -427,8 +427,6 @@ def test_execution_router_exposes_no_unreviewed_submission_paths() -> None:
         "/api/execution/intents/{intent_id}/approval-challenge",
         "/api/execution/intents/{intent_id}/approval",
         "/api/execution/simulation/accounts",
-        "/api/execution/simulation/trades",
-        "/api/execution/simulation/trades/{trade_id}/close",
     }
 
 
