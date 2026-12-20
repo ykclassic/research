@@ -30,7 +30,7 @@ def _decimal(value: Any) -> Decimal:
 
 def _trade(row: dict[str, Any]) -> dict[str, Any]:
     required = {
-        "account_id", "symbol", "side", "quantity", "entry_price", "stop_loss",
+        "account_id", "symbol", "quote_currency", "side", "quantity", "entry_price", "stop_loss",
         "take_profit", "status", "quote_source", "quote_observed_at",
         "pricing_model", "opened_at",
     }
@@ -45,6 +45,7 @@ def _trade(row: dict[str, Any]) -> dict[str, Any]:
             "trade_id": str(row.get("trade_id") or row["id"]),
             "account_id": str(row["account_id"]),
             "symbol": str(row["symbol"]),
+            "quote_currency": str(row["quote_currency"]),
             "side": str(row["side"]),
             "quantity": _decimal(row["quantity"]),
             "entry_price": _decimal(row["entry_price"]),
