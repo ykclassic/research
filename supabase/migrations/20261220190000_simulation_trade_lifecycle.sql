@@ -142,7 +142,17 @@ begin
   end if;
 
   if v_risk_per_unit * p_quantity > v_account.current_equity * 0.0075 then
-    raise exception 'simulation trade exceeds the 0.75 percent risk limit' using errcode = '22023';
+    raise exception 'simulation trade exceeds the 0.75 percent per-trade risk limit' using errcode = '22023';
+  end if;
+
+  if coalesce((
+       select sum(abs(t.entry_price - t.stop_loss) * t.quantity)
+       from public.simulation_trades t
+       where t.user_id = p_user_id
+         and t.account_id = p_account_id
+         and t.status = 'OPEN'
+     ), 0) + (v_risk_per_unit * p_quantity) > v_account.current_equity * 0.02 then
+    raise exception 'aggregate open simulation risk exceeds the 2 percent account limit' using errcode = '22023';
   end if;
 
   if (select count(*) from public.simulation_trades t
@@ -289,6 +299,7 @@ $close_simulation_trade$;
 grant usage on schema public to execution_persistence_owner;
 grant select, insert, update on public.simulation_trades, public.simulation_trade_events
   to execution_persistence_owner;
+grant update on public.simulation_accounts to execution_persistence_owner;
 grant usage, select on sequence public.simulation_trade_events_event_seq_seq
   to execution_persistence_owner;
 alter table public.simulation_trades owner to execution_persistence_owner;
