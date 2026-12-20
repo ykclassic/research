@@ -1376,7 +1376,8 @@ def test_simulation_trade_rejects_stale_quote_and_currency_mismatch(db) -> None:
         with db.transaction():
             _open_simulation_trade(
                 db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
-                symbol="USD/JPY",
+                symbol="USDJPY",
+                quote_currency="JPY",
             )
 
 
