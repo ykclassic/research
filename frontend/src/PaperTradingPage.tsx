@@ -265,8 +265,9 @@ export default function PaperTradingPage({
                 <label>Currency
                   <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
                     <option value="USD">USD</option><option value="EUR">EUR</option>
-                    <option value="GBP">GBP</option><option value="NGN">NGN</option>
-                    <option value="USDT">USDT</option>
+                    <option value="GBP">GBP</option><option value="JPY">JPY</option>
+                    <option value="CAD">CAD</option><option value="CHF">CHF</option>
+                    <option value="NGN">NGN</option><option value="USDT">USDT</option>
                   </select>
                 </label>
                 <label>Starting balance
