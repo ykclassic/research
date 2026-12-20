@@ -103,7 +103,7 @@ class SimulationAccountCreate(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    currency: str = Field(min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+    currency: str = Field(min_length=3, max_length=4, pattern=r"^[A-Z]{3,4}$")
     initial_equity: Decimal = Field(gt=0, max_digits=30, decimal_places=10)
 
     @field_validator("initial_equity")
