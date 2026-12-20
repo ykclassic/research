@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.agents.context import SignalAnalysisContext
 from app.agents.contracts import AgentAssessment, AgentDisposition, AgentRunStatus
 from app.agents.decision import (
+    SignalDecision,
     SignalDecisionStatus,
     normalize_enhanced_signal,
     normalize_standard_signal,
@@ -49,8 +50,6 @@ def make_signal(**updates) -> CryptoSignal:
 def make_context(signal: CryptoSignal | None = None) -> SignalAnalysisContext:
     now = datetime.now(timezone.utc)
     signal = signal or make_signal()
-    from app.agents.decision import SignalDecision
-
     decision = SignalDecision(
         signal_id=signal.signal_id,
         symbol=signal.symbol,
@@ -214,6 +213,28 @@ class MismatchedAgent:
         )
 
 
+class MutatingAgent:
+    async def assess(self, context: SignalAnalysisContext) -> AgentAssessment:
+        context.signal.structural_conditions["injected"] = True
+        now = datetime.now(timezone.utc)
+        return AgentAssessment(
+            agent_id="mutator",
+            agent_version="v1",
+            signal_id=context.signal.signal_id,
+            symbol=context.signal.symbol,
+            disposition=AgentDisposition.SUPPORT,
+            confidence=0.5,
+            observed_at=now,
+            expires_at=context.expires_at,
+            rationale="Mutation attempt is isolated to this agent's context copy.",
+        )
+
+
+class EmptyCapabilityAgent:
+    async def assess(self, context: SignalAnalysisContext) -> AgentAssessment:
+        raise AssertionError("Agent must not run without required declared capabilities")
+
+
 @pytest.mark.asyncio
 async def test_orchestrator_returns_valid_assessment():
     registry = AgentRegistry()
@@ -238,6 +259,30 @@ async def test_orchestrator_rejects_agent_identity_mismatch():
     registry.register(agent_id="signal_reader", version="v1", agent=MismatchedAgent())
     results = await AgentOrchestrator(registry).run(make_context())
     assert results[0].status == AgentRunStatus.INVALID_RESULT
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_does_not_share_mutable_signal_dictionaries():
+    context = make_context(make_signal(structural_conditions={"baseline": "present"}))
+    registry = AgentRegistry()
+    registry.register(agent_id="mutator", version="v1", agent=MutatingAgent())
+    results = await AgentOrchestrator(registry).run(context)
+    assert results[0].status == AgentRunStatus.COMPLETED
+    assert "injected" not in context.signal.structural_conditions
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_rejects_missing_required_capabilities():
+    registry = AgentRegistry()
+    registry.register(
+        agent_id="no_capability",
+        version="v1",
+        agent=EmptyCapabilityAgent(),
+        capabilities=frozenset(),
+    )
+    results = await AgentOrchestrator(registry).run(make_context())
+    assert results[0].status == AgentRunStatus.FAILED
+    assert results[0].error_code == "AGENT_CAPABILITY_MISSING"
 
 
 def test_registry_rejects_duplicate_agent_ids():
