@@ -34,11 +34,15 @@ def _trade(row: dict[str, Any]) -> dict[str, Any]:
         "take_profit", "status", "quote_source", "quote_observed_at",
         "pricing_model", "opened_at",
     }
-    if not isinstance(row, dict) or not required.issubset(row):
+    if (
+        not isinstance(row, dict)
+        or not required.issubset(row)
+        or not (row.get("trade_id") or row.get("id"))
+    ):
         raise DataRequestError("Simulation trade response is incomplete.")
     try:
         return {
-            "trade_id": str(row.get("trade_id") or row.get("id")),
+            "trade_id": str(row.get("trade_id") or row["id"]),
             "account_id": str(row["account_id"]),
             "symbol": str(row["symbol"]),
             "side": str(row["side"]),
