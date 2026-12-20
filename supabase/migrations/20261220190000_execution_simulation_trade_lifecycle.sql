@@ -129,6 +129,29 @@ begin
       using errcode = '22023';
   end if;
 
+  -- Resolve an idempotent replay before applying mutable account limits.
+  select * into v_trade
+    from public.simulation_trades t
+    where t.user_id = p_user_id and t.idempotency_key = p_idempotency_key
+    for update;
+  if found then
+    if v_trade.account_id <> p_account_id
+       or v_trade.symbol <> p_symbol
+       or v_trade.side <> p_side
+       or v_trade.quantity <> p_quantity
+       or v_trade.entry_price <> p_entry_price
+       or v_trade.stop_loss <> p_stop_loss
+       or v_trade.take_profit <> p_take_profit then
+      raise exception 'idempotency key conflicts with a different simulation trade' using errcode = '23505';
+    end if;
+    return query select
+      v_trade.id, false, v_trade.account_id, v_trade.symbol, v_trade.side,
+      v_trade.quantity, v_trade.entry_price, v_trade.stop_loss, v_trade.take_profit,
+      v_trade.status, v_trade.quote_source, v_trade.quote_observed_at,
+      v_trade.pricing_model, v_trade.opened_at;
+    return;
+  end if;
+
   if p_side = 'LONG' then
     if not (p_stop_loss < p_entry_price and p_take_profit > p_entry_price) then
       raise exception 'long stop and target are invalid' using errcode = '22023';
