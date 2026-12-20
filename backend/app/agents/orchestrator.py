@@ -40,10 +40,13 @@ class AgentOrchestrator:
                 error_code="AGENT_CAPABILITY_MISSING",
             )
 
+        # CryptoSignal is frozen at the top level but contains dictionaries.
+        # Give every agent its own deep copy to prevent cross-agent mutation.
+        agent_context = context.model_copy(deep=True)
         async with self._semaphore:
             try:
                 raw = await asyncio.wait_for(
-                    registration.agent.assess(context),
+                    registration.agent.assess(agent_context),
                     timeout=registration.timeout_seconds,
                 )
             except TimeoutError:
