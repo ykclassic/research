@@ -1,0 +1,311 @@
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { AlertTriangle, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import {
+  ApiError,
+  closeSimulationTrade,
+  createSimulationAccount,
+  getSimulationAccounts,
+  getSimulationTrades,
+  openSimulationTrade,
+  SimulationAccount,
+  SimulationTrade,
+  User,
+} from "./api";
+
+function amount(value: string, currency: string): string {
+  const number = Number(value);
+  return Number.isFinite(number)
+    ? new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(number)
+    : "—";
+}
+
+export default function PaperTradingPage({
+  user,
+  onLogout,
+  setPage,
+}: {
+  user: User;
+  onLogout: () => void;
+  setPage: (page: any) => void;
+}) {
+  const [accounts, setAccounts] = useState<SimulationAccount[]>([]);
+  const [accountId, setAccountId] = useState("");
+  const [trades, setTrades] = useState<SimulationTrade[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [currency, setCurrency] = useState("USD");
+  const [initialEquity, setInitialEquity] = useState("");
+  const [symbol, setSymbol] = useState("BTC/USD");
+  const [side, setSide] = useState<"LONG" | "SHORT">("LONG");
+  const [quantity, setQuantity] = useState("");
+  const [stopLoss, setStopLoss] = useState("");
+  const [takeProfit, setTakeProfit] = useState("");
+
+  const selectedAccount = accounts.find((account) => account.account_id === accountId) ?? null;
+
+  const load = useCallback(async (force = false) => {
+    try {
+      setError(null);
+      if (force) setRefreshing(true);
+      const nextAccounts = await getSimulationAccounts();
+      setAccounts(nextAccounts);
+      const nextAccountId = nextAccounts.some((account) => account.account_id === accountId)
+        ? accountId
+        : nextAccounts[0]?.account_id ?? "";
+      setAccountId(nextAccountId);
+      setTrades(nextAccountId ? await getSimulationTrades(nextAccountId) : []);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        onLogout();
+        return;
+      }
+      setError(cause instanceof Error ? cause.message : "Unable to load paper-trading data.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [accountId, onLogout]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const refreshTrades = async (nextAccountId = accountId) => {
+    if (!nextAccountId) {
+      setTrades([]);
+      return;
+    }
+    setTrades(await getSimulationTrades(nextAccountId));
+  };
+
+  const createAccount = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const account = await createSimulationAccount({
+        currency,
+        initial_equity: initialEquity,
+      });
+      setInitialEquity("");
+      await load(true);
+      setAccountId(account.account_id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to create the simulation account.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitTrade = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedAccount) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await openSimulationTrade({
+        account_id: selectedAccount.account_id,
+        symbol: symbol.trim().toUpperCase(),
+        side,
+        quantity,
+        stop_loss: stopLoss,
+        take_profit: takeProfit,
+        idempotency_key: "pf-paper-" + crypto.randomUUID(),
+      });
+      setQuantity("");
+      setStopLoss("");
+      setTakeProfit("");
+      await refreshTrades(selectedAccount.account_id);
+      await load(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Paper trade was not opened.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeTrade = async (trade: SimulationTrade) => {
+    if (!window.confirm("Close this paper trade at the latest provider reference price?")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await closeSimulationTrade(trade.trade_id);
+      await refreshTrades();
+      await load(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Paper trade could not be closed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openTrades = trades.filter((trade) => trade.status === "OPEN");
+  const closedTrades = trades.filter((trade) => trade.status === "CLOSED");
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div>
+          <div className="eyebrow">ProfitForge · Execution</div>
+          <h1>Paper Trading</h1>
+        </div>
+        <nav className="main-nav" aria-label="Application sections">
+          <button className="nav-button" onClick={() => setPage("market")}>Market Data</button>
+          <button className="nav-button" onClick={() => setPage("signals")}>Signals</button>
+          <button className="nav-button" onClick={() => setPage("portfolio")}>Portfolio</button>
+          <button className="nav-button active" aria-current="page">Paper Trading</button>
+        </nav>
+        <div className="topbar-actions">
+          <span className="user-email">{user.email}</span>
+          <button className="logout" onClick={onLogout}>Sign out</button>
+        </div>
+      </header>
+
+      <main>
+        <section className="hero">
+          <div>
+            <div className="eyebrow">Simulation only · No broker connection</div>
+            <h2>Execute and track simulated trades.</h2>
+            <p>Paper orders use a fresh provider reference price. They never reach an exchange or broker.</p>
+          </div>
+          <div className="hero-stat">
+            <ShieldCheck size={20} />
+            <strong>{openTrades.length}</strong>
+            <span>open paper trades</span>
+          </div>
+        </section>
+
+        {error && <div className="error" role="alert"><AlertTriangle size={17} />{error}</div>}
+
+        <section className="panel">
+          <div className="panel-head">
+            <div><h3>Simulation account</h3><span>Starting capital must be entered explicitly.</span></div>
+            <button className="refresh" onClick={() => void load(true)} disabled={refreshing || busy}>
+              <RefreshCw size={15} />{refreshing ? "Refreshing" : "Refresh"}
+            </button>
+          </div>
+          {loading ? <div className="empty">Loading simulation accounts…</div> : (
+            <>
+              {accounts.length > 0 && (
+                <div className="inline-form">
+                  <label>
+                    Active account
+                    <select value={accountId} onChange={(event) => {
+                      const next = event.target.value;
+                      setAccountId(next);
+                      void refreshTrades(next).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load trades."));
+                    }}>
+                      {accounts.map((account) => (
+                        <option key={account.account_id} value={account.account_id}>
+                          {account.currency} · {amount(account.current_equity, account.currency)} · {account.status}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {selectedAccount && <div className="metadata">
+                    <div><span>Initial equity</span><strong>{amount(selectedAccount.initial_equity, selectedAccount.currency)}</strong></div>
+                    <div><span>Realized account equity</span><strong>{amount(selectedAccount.current_equity, selectedAccount.currency)}</strong></div>
+                    <div><span>Account version</span><strong>{selectedAccount.account_version}</strong></div>
+                  </div>}
+                </div>
+              )}
+              <form className="inline-form" onSubmit={createAccount}>
+                <label>Currency
+                  <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+                    <option value="USD">USD</option><option value="EUR">EUR</option>
+                    <option value="GBP">GBP</option><option value="NGN">NGN</option>
+                  </select>
+                </label>
+                <label>Starting balance
+                  <input type="number" min="0.0000000001" step="any" required value={initialEquity}
+                    onChange={(event) => setInitialEquity(event.target.value)} placeholder="Enter starting equity" />
+                </label>
+                <button type="submit" disabled={busy || !initialEquity}>Create / initialize account</button>
+              </form>
+            </>
+          )}
+        </section>
+
+        {selectedAccount && (
+          <section className="panel">
+            <div className="panel-head">
+              <div><h3>Open a paper trade</h3><span>Entry is taken from the server-side provider quote, not a client-supplied price.</span></div>
+            </div>
+            <form className="inline-form" onSubmit={submitTrade}>
+              <label>Symbol
+                <input value={symbol} onChange={(event) => setSymbol(event.target.value)} required maxLength={32} />
+              </label>
+              <label>Direction
+                <select value={side} onChange={(event) => setSide(event.target.value as "LONG" | "SHORT")}>
+                  <option value="LONG">Long</option><option value="SHORT">Short</option>
+                </select>
+              </label>
+              <label>Quantity
+                <input type="number" min="0.0000000001" step="any" value={quantity}
+                  onChange={(event) => setQuantity(event.target.value)} required />
+              </label>
+              <label>Stop loss
+                <input type="number" min="0.0000000001" step="any" value={stopLoss}
+                  onChange={(event) => setStopLoss(event.target.value)} required />
+              </label>
+              <label>Take profit
+                <input type="number" min="0.0000000001" step="any" value={takeProfit}
+                  onChange={(event) => setTakeProfit(event.target.value)} required />
+              </label>
+              <button type="submit" disabled={busy || !quantity || !stopLoss || !takeProfit}>Open simulated trade</button>
+            </form>
+            <div className="eligibility">
+              <ShieldCheck size={16} />
+              <div>
+                <strong>Server-side controls</strong>
+                <span>0.75% maximum risk per trade; 2% aggregate open risk; maximum five open trades; minimum 2:1 reward/risk.</span>
+                <span>Pricing model: provider reference price, no fees or slippage. This is not an exchange execution simulation.</span>
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="panel">
+          <div className="panel-head"><div><h3>Open positions</h3><span>Manual close only in this release stage.</span></div></div>
+          {openTrades.length === 0 ? <div className="empty">No open paper trades.</div> : (
+            <div className="quotes">
+              {openTrades.map((trade) => (
+                <div className="quote-row" key={trade.trade_id}>
+                  <div className="symbol">{trade.symbol}</div>
+                  <div>{trade.side} · {trade.quantity}</div>
+                  <div>Entry {trade.entry_price}</div>
+                  <div>SL {trade.stop_loss} · TP {trade.take_profit}</div>
+                  <div className="timestamp">{trade.quote_source} · {new Date(trade.quote_observed_at).toLocaleString()}</div>
+                  <button className="icon-button danger" disabled={busy} onClick={() => void closeTrade(trade)}>
+                    <XCircle size={15} /> Close
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="panel">
+          <div className="panel-head"><div><h3>Trade history</h3><span>Closed trades and realized P&amp;L.</span></div></div>
+          {closedTrades.length === 0 ? <div className="empty">No closed paper trades.</div> : (
+            <div className="quotes">
+              {closedTrades.map((trade) => (
+                <div className="quote-row" key={trade.trade_id}>
+                  <div className="symbol">{trade.symbol}</div>
+                  <div>{trade.side} · {trade.quantity}</div>
+                  <div>Entry {trade.entry_price}</div>
+                  <div>Exit {trade.exit_price ?? "—"}</div>
+                  <strong>Realized P&amp;L {trade.realized_pnl ?? "—"} {selectedAccount?.currency}</strong>
+                  <div className="timestamp">{trade.closed_at ? new Date(trade.closed_at).toLocaleString() : "—"}</div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <footer>Paper-trading only. Stop-loss and take-profit values are stored as trade parameters; automatic trigger monitoring is not yet enabled. No live trading is available from this interface.</footer>
+      </main>
+    </div>
+  );
+}
