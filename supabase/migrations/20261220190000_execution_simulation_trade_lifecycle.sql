@@ -95,7 +95,7 @@ declare
   v_created boolean := false;
   v_risk_per_unit numeric;
   v_reward_per_unit numeric;
-  v_risk_pct numeric;
+  v_quote_currency text;
 begin
   if p_user_id is null or p_account_id is null
      or p_idempotency_key is null or char_length(p_idempotency_key) not between 16 and 128
