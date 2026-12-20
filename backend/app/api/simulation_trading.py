@@ -105,7 +105,15 @@ async def create_paper_trade(
 ) -> SimulationTrade:
     _require_simulation_access(user, access_token)
     try:
-        symbol = normalize_symbol(payload.symbol).internal
+        mapping = normalize_symbol(payload.symbol)
+        symbol = mapping.internal
+        quote_currency = (
+            mapping.internal.split("/", 1)[1]
+            if "/" in mapping.internal
+            else mapping.twelve_data.split("/", 1)[1]
+            if "/" in mapping.twelve_data
+            else "USD"
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="The requested market symbol is not supported.") from exc
 
@@ -116,6 +124,7 @@ async def create_paper_trade(
             account_id=payload.account_id,
             idempotency_key=payload.idempotency_key,
             symbol=symbol,
+            quote_currency=quote_currency,
             side=payload.side,
             quantity=payload.quantity,
             entry_price=entry_price,
