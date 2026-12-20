@@ -13,7 +13,7 @@ from app.models.simulation_trading import SimulationTrade, SimulationTradeClose,
 from app.services.entitlement import FeatureNotEntitledError, require_feature
 from app.services.quote_service import QuoteService
 from app.services.simulation_trading import close_trade, list_trades, open_trade
-from app.services.supabase_data import DataConflictError, DataServiceError
+from app.services.supabase_data import DataConflictError, DataRequestError, DataServiceError, DataUnavailableError
 from app.symbols import normalize_symbol
 
 router = APIRouter(prefix="/api/execution/simulation", tags=["paper-trading"])
@@ -132,10 +132,15 @@ async def create_paper_trade(
             status_code=409,
             detail="The idempotency key conflicts with a different paper trade.",
         ) from exc
+    except DataRequestError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail="Paper trade failed a server-side validation or risk check.",
+        ) from exc
     except DataServiceError as exc:
         raise HTTPException(
             status_code=503,
-            detail="Paper trade could not be opened. Account, risk, or persistence checks may have blocked it.",
+            detail="Paper trade persistence is temporarily unavailable.",
         ) from exc
 
 
@@ -168,6 +173,11 @@ async def close_paper_trade(
             quote_observed_at=observed_at,
             close_reason=payload.close_reason,
         )
+    except DataUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Paper trade persistence is temporarily unavailable.",
+        ) from exc
     except DataServiceError as exc:
         raise HTTPException(
             status_code=409,
