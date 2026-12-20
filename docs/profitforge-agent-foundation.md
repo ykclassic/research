@@ -37,8 +37,10 @@ uses bounded concurrency and per-agent timeouts. Failed, timed-out, malformed,
 stale or mismatched assessments return typed failure results and do not change
 the signal decision.
 
-The agent capability enum intentionally contains no order-submission or broker
-capability. Agent execution is not wired into the signal or execution API.
+The capability list is an application-level allowlist used by the
+orchestrator. It is not an operating-system sandbox: future agent implementations
+must still be reviewed to ensure they do not import or call execution services.
+No agent execution is wired into the signal or execution API.
 
 ## Deferred work
 
