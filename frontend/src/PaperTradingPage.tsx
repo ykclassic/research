@@ -16,9 +16,11 @@ import {
 
 function amount(value: string, currency: string): string {
   const number = Number(value);
-  return Number.isFinite(number)
-    ? new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(number)
-    : "—";
+  if (!Number.isFinite(number)) return "—";
+  if (currency === "USDT") {
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(number) + " USDT";
+  }
+  return new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }).format(number);
 }
 
 export default function PaperTradingPage({
