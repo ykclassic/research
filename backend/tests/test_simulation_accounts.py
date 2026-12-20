@@ -125,7 +125,20 @@ def test_create_simulation_account_persists_explicit_user_supplied_equity(
         execution_api,
         "create_simulation_account",
         lambda **kwargs: calls.append(kwargs) or type(
-            "Receipt", (), {"account_id": UUID(ACCOUNT_ID), "created": True}
+            "Receipt",
+            (),
+            {
+                "account_id": UUID(ACCOUNT_ID),
+                "created": True,
+                "currency": "USD",
+                "initial_equity": "10000.0000000000",
+                "cash_balance": "10000.0000000000",
+                "current_equity": "10000.0000000000",
+                "account_version": 1,
+                "status": "ACTIVE",
+                "created_at": "2026-12-19T20:00:00+00:00",
+                "updated_at": "2026-12-19T20:00:00+00:00",
+            },
         )(),
     )
     monkeypatch.setattr(
