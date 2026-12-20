@@ -65,7 +65,7 @@ The migration is not applied to any connected or production database. It must pa
 
 ## Validation status
 
-- Frontend workspace tests: 36 passed across 7 test files; production build passed on implementation commit `a0049cd3c667530826bd23e5136faa65be3a53d8`.
+- Frontend workspace tests: 36 passed across 7 test files; production build passed on implementation commit `41f8db7e66a55ec8bbab293a6144b7fbd00e29b5`.
 - Backend CI: 684 passed, 1 skipped on that implementation commit.
 - Disposable PostgreSQL 16 integration: 94 passed on that implementation commit. The run applied the execution-intent, simulation-account and paper-trade lifecycle migrations to a fresh PostgreSQL 16 service, including idempotent replay, USDT account currency and append-only event checks.
 - Independent code review: pending.
