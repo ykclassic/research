@@ -1443,3 +1443,22 @@ def test_simulation_trade_enforces_five_open_trade_cap(db) -> None:
                 db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
                 quantity="0.001",
             )
+
+
+def test_simulation_trade_event_ledger_is_append_only(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    trade_id, _, _ = _open_simulation_trade(db, user_id, account_id)
+
+    with pytest.raises(psycopg.Error, match="append-only"):
+        with db.transaction():
+            db.execute(
+                "update public.simulation_trade_events set event_type='TRADE_CLOSED' where trade_id=%s",
+                (trade_id,),
+            )
+    with pytest.raises(psycopg.Error, match="append-only"):
+        with db.transaction():
+            db.execute(
+                "delete from public.simulation_trade_events where trade_id=%s",
+                (trade_id,),
+            )
