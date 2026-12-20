@@ -39,7 +39,7 @@ export default function PaperTradingPage({
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [currency, setCurrency] = useState("USD");
+  const [currency, setCurrency] = useState("USDT");
   const [initialEquity, setInitialEquity] = useState("");
   const [symbol, setSymbol] = useState("BTC/USDT");
   const [side, setSide] = useState<"LONG" | "SHORT">("LONG");
