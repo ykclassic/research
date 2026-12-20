@@ -7,6 +7,11 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
+def _require_aware(value: datetime, field_name: str) -> None:
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{field_name} must be timezone-aware")
+
+
 class AgentDisposition(str, Enum):
     SUPPORT = "SUPPORT"
     OPPOSE = "OPPOSE"
@@ -31,6 +36,11 @@ class AgentEvidence(BaseModel):
     observed_at: datetime
     summary: str = Field(min_length=1, max_length=1200)
     uri: str | None = Field(default=None, max_length=2048)
+
+    @model_validator(mode="after")
+    def validate_timestamp(self) -> "AgentEvidence":
+        _require_aware(self.observed_at, "Evidence observed_at")
+        return self
 
 
 class AgentAssessment(BaseModel):
@@ -57,6 +67,8 @@ class AgentAssessment(BaseModel):
 
     @model_validator(mode="after")
     def validate_lifetime(self) -> "AgentAssessment":
+        _require_aware(self.observed_at, "Assessment observed_at")
+        _require_aware(self.expires_at, "Assessment expires_at")
         if self.expires_at <= self.observed_at:
             raise ValueError("Agent assessment expiry must follow its observation time")
         if any(not item.strip() for item in self.contradictions):
