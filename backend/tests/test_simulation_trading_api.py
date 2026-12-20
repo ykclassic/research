@@ -44,6 +44,7 @@ def _trade_row(status: str = "OPEN") -> dict:
         "trade_id": str(TRADE_ID),
         "account_id": str(ACCOUNT_ID),
         "symbol": "BTC/USDT",
+        "quote_currency": "USDT",
         "side": "LONG",
         "quantity": "0.01",
         "entry_price": "100000",
