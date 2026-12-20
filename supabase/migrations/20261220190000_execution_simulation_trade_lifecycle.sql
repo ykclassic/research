@@ -343,7 +343,9 @@ begin
   insert into public.simulation_trade_events(trade_id, user_id, event_type, event_data)
   values (v_trade.id, p_user_id, 'TRADE_CLOSED',
     jsonb_build_object('exit_price', p_exit_price, 'realized_pnl', v_pnl,
-                       'quote_source', p_quote_source, 'close_reason', p_close_reason));
+                       'quote_source', p_quote_source,
+                       'quote_observed_at', p_quote_observed_at,
+                       'close_reason', p_close_reason));
 
   return query select v_trade.id, v_trade.account_id, 'CLOSED',
     v_trade.entry_price, p_exit_price, v_trade.quantity, v_trade.side, v_pnl, v_now;
