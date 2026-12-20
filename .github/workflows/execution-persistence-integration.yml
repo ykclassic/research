@@ -2,7 +2,7 @@ name: Execution Persistence PostgreSQL Integration
 
 on:
   pull_request:
-    branches: [main, "feat/pf-sim-authenticated-lifecycle"]
+    branches: [main]
     paths:
       - "supabase/migrations/*execution*"
       - "backend/app/services/execution_persistence.py"

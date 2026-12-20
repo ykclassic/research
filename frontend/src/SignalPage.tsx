@@ -59,7 +59,7 @@ function statusLabel(signal: CryptoSignal): "Qualified" | "Rejected" {
   return signal.qualification_status === "QUALIFIED" ? "Qualified" : "Rejected";
 }
 
-export default function SignalPage({ user, onLogout, setPage }: { user: User; onLogout: () => void; setPage: (p: AppPage) => void }) {
+export default function SignalPage({ user, onLogout, setPage, onPrepareTrade }: { user: User; onLogout: () => void; setPage: (p: AppPage) => void; onPrepareTrade: (signal: CryptoSignal) => void }) {
   const [universe, setUniverse] = useState<MarketUniverse | null>(null);
   const [selected, setSelected] = useState("");
   const [pairStates, setPairStates] = useState<Record<string, PairState>>({});
@@ -244,6 +244,17 @@ export default function SignalPage({ user, onLogout, setPage }: { user: User; on
               ) : (
                 <span className="signal-audit-note">Outcome audit is available only for qualified signals.</span>
               )}
+              {selectedSignal.qualification_status === "QUALIFIED" &&
+                selectedSignal.signal !== "NEUTRAL" &&
+                selectedSignal.stop_loss !== null &&
+                selectedSignal.take_profit !== null && (
+                  <button
+                    className="log-signal-button"
+                    onClick={() => onPrepareTrade(selectedSignal)}
+                  >
+                    Prepare paper trade
+                  </button>
+                )}
               <button className="refresh" onClick={() => setPage("signal-outcome")}>Signal Outcome</button>
             </div>
 
