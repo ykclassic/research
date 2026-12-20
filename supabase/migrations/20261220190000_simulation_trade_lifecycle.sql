@@ -100,16 +100,16 @@ begin
   if p_user_id is null or p_account_id is null
      or p_idempotency_key is null or char_length(p_idempotency_key) not between 16 and 128
      or p_symbol is null or char_length(p_symbol) not between 3 and 32
-     or p_side not in ('LONG', 'SHORT')
-     or p_quantity is null or p_quantity <= 0
-     or p_entry_price is null or p_entry_price <= 0
-     or p_stop_loss is null or p_stop_loss <= 0
-     or p_take_profit is null or p_take_profit <= 0
+     or p_side is null or p_side not in ('LONG', 'SHORT')
+     or p_quantity is null or p_quantity::text in ('NaN', 'Infinity', '-Infinity') or p_quantity <= 0
+     or p_entry_price is null or p_entry_price::text in ('NaN', 'Infinity', '-Infinity') or p_entry_price <= 0
+     or p_stop_loss is null or p_stop_loss::text in ('NaN', 'Infinity', '-Infinity') or p_stop_loss <= 0
+     or p_take_profit is null or p_take_profit::text in ('NaN', 'Infinity', '-Infinity') or p_take_profit <= 0
      or p_quote_source is null or char_length(p_quote_source) not between 1 and 100
      or p_quote_observed_at is null
      or p_quote_observed_at < now() - interval '15 seconds'
      or p_quote_observed_at > now() + interval '2 seconds'
-     or p_pricing_model <> 'provider_reference_no_fee_v1' then
+     or p_pricing_model is distinct from 'provider_reference_no_fee_v1' then
     raise exception 'simulation trade parameters are invalid or market data is stale'
       using errcode = '22023';
   end if;
@@ -245,12 +245,12 @@ declare
   v_pnl numeric;
   v_now timestamptz := now();
 begin
-  if p_exit_price is null or p_exit_price <= 0
+  if p_exit_price is null or p_exit_price::text in ('NaN', 'Infinity', '-Infinity') or p_exit_price <= 0
      or p_quote_source is null or char_length(p_quote_source) not between 1 and 100
      or p_quote_observed_at is null
      or p_quote_observed_at < v_now - interval '15 seconds'
      or p_quote_observed_at > v_now + interval '2 seconds'
-     or p_close_reason not in ('MANUAL', 'STOP_LOSS', 'TAKE_PROFIT') then
+     or p_close_reason is null or p_close_reason not in ('MANUAL', 'STOP_LOSS', 'TAKE_PROFIT') then
     raise exception 'simulation close parameters are invalid or market data is stale'
       using errcode = '22023';
   end if;
