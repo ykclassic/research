@@ -4,9 +4,11 @@ import {
   ApiError,
   closeSimulationTrade,
   createSimulationAccount,
+  getQuotes,
   getSimulationAccounts,
   getSimulationTrades,
   openSimulationTrade,
+  Quote,
   SimulationAccount,
   SimulationTrade,
   User,
@@ -42,6 +44,7 @@ export default function PaperTradingPage({
   const [quantity, setQuantity] = useState("");
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
+  const [reviewedQuote, setReviewedQuote] = useState<Quote | null>(null);
 
   const selectedAccount = accounts.find((account) => account.account_id === accountId) ?? null;
 
@@ -99,9 +102,41 @@ export default function PaperTradingPage({
     }
   };
 
+  const reviewTrade = async () => {
+    setBusy(true);
+    setError(null);
+    setReviewedQuote(null);
+    try {
+      const normalized = symbol.trim().toUpperCase();
+      const quotes = await getQuotes([normalized], true);
+      const quote = quotes.find((item) => item.symbol === normalized);
+      const observedAt = quote?.observed_at ?? quote?.timestamp;
+      const age = observedAt ? (Date.now() - new Date(observedAt).getTime()) / 1000 : Infinity;
+      if (!quote || quote.status !== "LIVE" || quote.price == null || quote.price <= 0 ||
+          !quote.source || !Number.isFinite(age) || age < -2 || age > 15) {
+        throw new Error("A fresh LIVE provider quote is required. Refresh the market data and review again.");
+      }
+      setReviewedQuote(quote);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to retrieve a fresh review price.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submitTrade = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selectedAccount) return;
+    if (!selectedAccount || !reviewedQuote?.price) return;
+    const confirmation = [
+      "Confirm paper trade?",
+      symbol.toUpperCase() + " · " + side,
+      "Reviewed provider price: " + reviewedQuote.price,
+      "Quantity: " + quantity,
+      "Stop loss: " + stopLoss,
+      "Take profit: " + takeProfit,
+      "This creates a simulated trade only.",
+    ].join("\n");
+    if (!window.confirm(confirmation)) return;
     setBusy(true);
     setError(null);
     try {
@@ -110,6 +145,7 @@ export default function PaperTradingPage({
         symbol: symbol.trim().toUpperCase(),
         side,
         quantity,
+        expected_entry_price: String(reviewedQuote.price),
         stop_loss: stopLoss,
         take_profit: takeProfit,
         idempotency_key: "pf-paper-" + crypto.randomUUID(),
@@ -117,9 +153,11 @@ export default function PaperTradingPage({
       setQuantity("");
       setStopLoss("");
       setTakeProfit("");
+      setReviewedQuote(null);
       await refreshTrades(selectedAccount.account_id);
       await load(true);
     } catch (cause) {
+      setReviewedQuote(null);
       setError(cause instanceof Error ? cause.message : "Paper trade was not opened.");
     } finally {
       setBusy(false);
@@ -143,6 +181,7 @@ export default function PaperTradingPage({
 
   const openTrades = trades.filter((trade) => trade.status === "OPEN");
   const closedTrades = trades.filter((trade) => trade.status === "CLOSED");
+  const invalidateReview = () => setReviewedQuote(null);
 
   return (
     <div className="app">
@@ -195,6 +234,7 @@ export default function PaperTradingPage({
                     <select value={accountId} onChange={(event) => {
                       const next = event.target.value;
                       setAccountId(next);
+                      invalidateReview();
                       void refreshTrades(next).catch((cause) => setError(cause instanceof Error ? cause.message : "Unable to load trades."));
                     }}>
                       {accounts.map((account) => (
@@ -235,32 +275,46 @@ export default function PaperTradingPage({
             </div>
             <form className="inline-form" onSubmit={submitTrade}>
               <label>Symbol
-                <input value={symbol} onChange={(event) => setSymbol(event.target.value)} required maxLength={32} />
+                <input value={symbol} onChange={(event) => { setSymbol(event.target.value); invalidateReview(); }} required maxLength={32} />
               </label>
               <label>Direction
-                <select value={side} onChange={(event) => setSide(event.target.value as "LONG" | "SHORT")}>
+                <select value={side} onChange={(event) => { setSide(event.target.value as "LONG" | "SHORT"); invalidateReview(); }}>
                   <option value="LONG">Long</option><option value="SHORT">Short</option>
                 </select>
               </label>
               <label>Quantity
                 <input type="number" min="0.0000000001" step="any" value={quantity}
-                  onChange={(event) => setQuantity(event.target.value)} required />
+                  onChange={(event) => { setQuantity(event.target.value); invalidateReview(); }} required />
               </label>
               <label>Stop loss
                 <input type="number" min="0.0000000001" step="any" value={stopLoss}
-                  onChange={(event) => setStopLoss(event.target.value)} required />
+                  onChange={(event) => { setStopLoss(event.target.value); invalidateReview(); }} required />
               </label>
               <label>Take profit
                 <input type="number" min="0.0000000001" step="any" value={takeProfit}
-                  onChange={(event) => setTakeProfit(event.target.value)} required />
+                  onChange={(event) => { setTakeProfit(event.target.value); invalidateReview(); }} required />
               </label>
-              <button type="submit" disabled={busy || !quantity || !stopLoss || !takeProfit}>Open simulated trade</button>
+              <button type="button" onClick={() => void reviewTrade()} disabled={busy || !quantity || !stopLoss || !takeProfit}>
+                Review live price
+              </button>
+              {reviewedQuote && (
+                <div className="eligibility">
+                  <ShieldCheck size={16} />
+                  <div>
+                    <strong>Review before confirmation: {reviewedQuote.symbol} · {reviewedQuote.price}</strong>
+                    <span>Source: {reviewedQuote.source} · Observed: {new Date(reviewedQuote.observed_at ?? reviewedQuote.timestamp ?? "").toLocaleString()}</span>
+                    <span>Server will reject submission if its fresh price differs by more than 0.05%.</span>
+                  </div>
+                  <button type="submit" disabled={busy}>Confirm &amp; open simulated trade</button>
+                </div>
+              )}
             </form>
             <div className="eligibility">
               <ShieldCheck size={16} />
               <div>
                 <strong>Server-side controls</strong>
                 <span>0.75% maximum risk per trade; 2% aggregate open risk; maximum five open trades; minimum 2:1 reward/risk.</span>
+                <span>Account currency must match the instrument quote currency; no FX conversion is performed.</span>
                 <span>Pricing model: provider reference price, no fees or slippage. This is not an exchange execution simulation.</span>
               </div>
             </div>
