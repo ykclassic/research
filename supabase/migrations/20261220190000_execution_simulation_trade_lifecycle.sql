@@ -139,7 +139,6 @@ begin
        or v_trade.symbol <> p_symbol
        or v_trade.side <> p_side
        or v_trade.quantity <> p_quantity
-       or v_trade.entry_price <> p_entry_price
        or v_trade.stop_loss <> p_stop_loss
        or v_trade.take_profit <> p_take_profit then
       raise exception 'idempotency key conflicts with a different simulation trade' using errcode = '23505';
@@ -232,7 +231,6 @@ begin
        or v_trade.symbol <> p_symbol
        or v_trade.side <> p_side
        or v_trade.quantity <> p_quantity
-       or v_trade.entry_price <> p_entry_price
        or v_trade.stop_loss <> p_stop_loss
        or v_trade.take_profit <> p_take_profit then
       raise exception 'idempotency key conflicts with a different simulation trade' using errcode = '23505';
