@@ -1346,6 +1346,21 @@ def test_simulation_trade_enforces_reward_risk_and_per_trade_risk(db) -> None:
             )
 
 
+def test_simulation_trade_enforces_gross_notional_without_margin(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    with pytest.raises(psycopg.Error, match="1x gross notional exposure limit"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id,
+                key=f"paper-trade-{uuid4().hex}",
+                quantity="0.11",
+                entry="100000",
+                stop="99999",
+                target="100002",
+            )
+
+
 def test_simulation_trade_enforces_aggregate_open_risk(db) -> None:
     user_id = _new_user(db)
     account_id = _create_simulation_account(db, user_id)
