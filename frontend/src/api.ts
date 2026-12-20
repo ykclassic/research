@@ -465,7 +465,7 @@ export async function getSimulationTrades(accountId?: string): Promise<Simulatio
 }
 export async function openSimulationTrade(payload: {
   account_id: string; symbol: string; side: "LONG" | "SHORT"; quantity: string;
-  stop_loss: string; take_profit: string; idempotency_key: string;
+  expected_entry_price: string; stop_loss: string; take_profit: string; idempotency_key: string;
 }): Promise<SimulationTrade> {
   return authenticatedMutation<SimulationTrade>("/api/execution/simulation/trades", {
     method: "POST",
