@@ -418,3 +418,64 @@ export type InfrastructureExportSchedule = { id:string; name:string; resource_ty
 export async function getInfrastructureExportSchedules():Promise<InfrastructureExportSchedule[]>{return (await request<{items:InfrastructureExportSchedule[]}>("/api/infrastructure/export-schedules")).items;}
 export async function createInfrastructureExportSchedule(payload:{name:string;resource_type:string;format:string;interval_minutes:number}):Promise<InfrastructureExportSchedule>{return (await authenticatedMutation<{item:InfrastructureExportSchedule}>("/api/infrastructure/export-schedules",{method:"POST",body:JSON.stringify(payload)})).item;}
 export async function deleteInfrastructureExportSchedule(id:string):Promise<void>{await authenticatedMutation<void>(`/api/infrastructure/export-schedules/${encodeURIComponent(id)}`,{method:"DELETE"});}
+
+
+export interface SimulationAccount {
+  account_id: string;
+  currency: string;
+  initial_equity: string;
+  cash_balance: string;
+  current_equity: string;
+  account_version: number;
+  status: "ACTIVE" | "SUSPENDED" | "CLOSED";
+  created_at: string;
+  updated_at: string;
+}
+export interface SimulationTrade {
+  trade_id: string;
+  account_id: string;
+  symbol: string;
+  quote_currency: string;
+  side: "LONG" | "SHORT";
+  quantity: string;
+  entry_price: string;
+  stop_loss: string;
+  take_profit: string;
+  status: "OPEN" | "CLOSED";
+  exit_price: string | null;
+  realized_pnl: string | null;
+  quote_source: string;
+  quote_observed_at: string;
+  pricing_model: string;
+  opened_at: string;
+  closed_at: string | null;
+  close_reason: string | null;
+}
+export async function getSimulationAccounts(): Promise<SimulationAccount[]> {
+  return request<SimulationAccount[]>("/api/execution/simulation/accounts");
+}
+export async function createSimulationAccount(payload: { currency: string; initial_equity: string }): Promise<SimulationAccount> {
+  return authenticatedMutation<SimulationAccount>("/api/execution/simulation/accounts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+export async function getSimulationTrades(accountId?: string): Promise<SimulationTrade[]> {
+  const params = accountId ? "?account_id=" + encodeURIComponent(accountId) : "";
+  return request<SimulationTrade[]>("/api/execution/simulation/trades" + params);
+}
+export async function openSimulationTrade(payload: {
+  account_id: string; symbol: string; side: "LONG" | "SHORT"; quantity: string;
+  expected_entry_price: string; stop_loss: string; take_profit: string; idempotency_key: string;
+}): Promise<SimulationTrade> {
+  return authenticatedMutation<SimulationTrade>("/api/execution/simulation/trades", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+export async function closeSimulationTrade(tradeId: string): Promise<Record<string, unknown>> {
+  return authenticatedMutation<Record<string, unknown>>(
+    "/api/execution/simulation/trades/" + encodeURIComponent(tradeId) + "/close",
+    { method: "POST", body: JSON.stringify({ close_reason: "MANUAL" }) },
+  );
+}

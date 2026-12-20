@@ -114,6 +114,14 @@ def service_request(method: str, path: str, *, params: dict[str, str] | None = N
         response = httpx.request(method, f"{settings.supabase_url.rstrip('/')}/rest/v1/{path}", headers=headers, params=params, json=json, timeout=settings.http_timeout_seconds)
     except httpx.RequestError as exc:
         raise DataUnavailableError("Database service is temporarily unavailable.") from exc
+    if response.status_code in {401, 403}:
+        raise DataRequestError("Database service authorization failed.")
+    if response.status_code == 404:
+        raise DataNotFoundError("Requested database resource was not found.")
+    if response.status_code == 409:
+        raise DataConflictError(_message(response))
+    if response.status_code == 429 or response.status_code >= 500:
+        raise DataUnavailableError("Database service is temporarily unavailable.")
     if response.status_code >= 400:
         raise DataRequestError(_message(response))
     return response
