@@ -435,6 +435,7 @@ export interface SimulationTrade {
   trade_id: string;
   account_id: string;
   symbol: string;
+  quote_currency: string;
   side: "LONG" | "SHORT";
   quantity: string;
   entry_price: string;
