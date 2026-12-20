@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -35,8 +36,8 @@ class AgentRegistry:
         capabilities: frozenset[AgentCapability] | None = None,
         timeout_seconds: float = 8.0,
     ) -> None:
-        if not agent_id or not agent_id.replace("_", "").isalnum() or not agent_id[0].islower():
-            raise ValueError("Agent ID must be a lowercase identifier")
+        if not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", agent_id):
+            raise ValueError("Agent ID must be a lowercase identifier of 2–64 characters")
         if agent_id in self._agents:
             raise ValueError(f"Agent is already registered: {agent_id}")
         if not version.strip():
@@ -45,7 +46,7 @@ class AgentRegistry:
             raise ValueError("Agent timeout must be between 0.05 and 60 seconds")
         if not callable(getattr(agent, "assess", None)):
             raise TypeError("Registered agent must implement async assess(context)")
-        allowed = capabilities or frozenset({
+        allowed = capabilities if capabilities is not None else frozenset({
             AgentCapability.READ_SIGNAL,
             AgentCapability.WRITE_ASSESSMENT,
         })
