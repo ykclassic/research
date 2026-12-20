@@ -20,6 +20,7 @@ router = APIRouter(prefix="/api/execution/simulation", tags=["paper-trading"])
 quote_service = QuoteService()
 SIMULATION_FEATURE = "paper_trade_simulation"
 MAX_QUOTE_AGE_SECONDS = 15
+MAX_APPROVED_ENTRY_DRIFT_PCT = Decimal('0.05')
 
 
 def _require_simulation_access(user: UserResponse, access_token: str | None) -> None:
@@ -105,6 +106,12 @@ async def create_paper_trade(
         raise HTTPException(status_code=422, detail="The requested market symbol is not supported.") from exc
 
     entry_price, source, observed_at = await _fresh_reference_quote(symbol)
+    entry_drift_pct = abs(entry_price / payload.expected_entry_price - Decimal("1")) * Decimal("100")
+    if entry_drift_pct > MAX_APPROVED_ENTRY_DRIFT_PCT:
+        raise HTTPException(
+            status_code=409,
+            detail="The provider price moved more than 0.05% from the price you reviewed. Review the updated price before confirming.",
+        )
     try:
         row = open_trade(
             user_id=UUID(user.id),
