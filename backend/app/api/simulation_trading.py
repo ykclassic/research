@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query
 
 from app.api.auth import SESSION_COOKIE, UserResponse, _require_csrf, get_current_user
-from app.models import QuoteStatus
+from app.models import FreshnessStatus, QuoteStatus
 from app.models.simulation_trading import SimulationTrade, SimulationTradeClose, SimulationTradeCreate
 from app.services.entitlement import FeatureNotEntitledError, require_feature
 from app.services.quote_service import QuoteService
@@ -49,12 +49,17 @@ async def _fresh_reference_quote(symbol: str):
             detail="A current provider reference price is unavailable.",
         ) from exc
 
-    if quote.status != QuoteStatus.LIVE or quote.price is None or quote.price <= 0:
+    if (
+        quote.status != QuoteStatus.LIVE
+        or quote.freshness_status != FreshnessStatus.FRESH
+        or quote.price is None
+        or quote.price <= 0
+    ):
         raise HTTPException(
             status_code=503,
             detail="A fresh LIVE provider quote is required for paper execution.",
         )
-    observed_at = quote.observed_at or quote.timestamp
+    observed_at = quote.provider_timestamp or quote.timestamp
     if observed_at is None or observed_at.tzinfo is None or observed_at.utcoffset() is None:
         raise HTTPException(
             status_code=503,
