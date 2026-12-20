@@ -82,6 +82,7 @@ def test_create_paper_trade_uses_server_quote_and_simulation_entitlement(
             "symbol": "BTC/USD",
             "side": "LONG",
             "quantity": "0.01",
+            "expected_entry_price": "100000",
             "stop_loss": "99000",
             "take_profit": "102000",
             "idempotency_key": "paper-trade-test-key-0001",
