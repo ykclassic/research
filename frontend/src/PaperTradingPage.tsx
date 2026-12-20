@@ -364,7 +364,7 @@ export default function PaperTradingPage({
               <ShieldCheck size={16} />
               <div>
                 <strong>Server-side controls</strong>
-                <span>0.75% maximum risk per trade; 2% aggregate open risk; maximum five open trades; minimum 2:1 reward/risk.</span>
+                <span>0.75% maximum risk per trade; 2% aggregate open risk; 1x maximum gross notional exposure; maximum five open trades; minimum 2:1 reward/risk.</span>
                 <span>Account currency must match the instrument quote currency; no FX conversion is performed.</span>
                 <span>Pricing model: provider reference price, no fees or slippage. This is not an exchange execution simulation.</span>
               </div>
