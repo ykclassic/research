@@ -95,6 +95,7 @@ export default function PaperTradingPage({
       setInitialEquity("");
       await load(true);
       setAccountId(account.account_id);
+      setTrades(await getSimulationTrades(account.account_id));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to create the simulation account.");
     } finally {
