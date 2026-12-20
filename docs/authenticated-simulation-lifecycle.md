@@ -12,11 +12,12 @@ Live execution remains disabled. This implementation does not call a broker or e
 
 - Authenticated, owner-scoped virtual-account read/create routes, gated by the distinct `paper_trade_simulation` entitlement.
 - Durable `simulation_trades` and `simulation_trade_events` tables with narrow service-role RPCs.
-- Transactional open/list/close operations. Trade opening checks account ownership/status, idempotency, quote freshness, currency compatibility, reward/risk, per-trade risk, aggregate open risk, and open-trade count.
+- Transactional open/list/close operations. Trade opening checks account ownership/status, idempotency, quote freshness, currency compatibility, reward/risk, per-trade risk, aggregate open risk, gross notional exposure, and open-trade count.
 - API routes for list/open/manual close. The server obtains the provider reference price; it does not accept a client-supplied execution price.
 - The frontend asks the user to review a fresh LIVE quote and explicitly confirm. The server rejects if the current provider reference price has moved more than 0.05% from the reviewed value.
-- Paper Trading workspace for explicit account initialization, review/confirm, open positions, manual close, and trade history. Qualified signals can prefill the symbol, direction, stop-loss and take-profit fields, but never submit a trade automatically.
-- Backend API regression tests and disposable-PostgreSQL migration contract tests.
+- Paper Trading workspace for explicit account initialization, review/confirm, open positions, manual close, and trade history. Qualified signals can prefill the symbol, direction, stop-loss and take-profit fields, but never submit a trade automatically. Quantity and final quote review remain user-controlled.
+- Closing quote source and observation timestamp are preserved in the append-only trade event ledger.
+- Backend API regression tests, frontend signal-prefill tests and disposable-PostgreSQL migration contract tests.
 
 ## Explicit v1 simulation limitations
 
@@ -25,7 +26,7 @@ Live execution remains disabled. This implementation does not call a broker or e
 - Open trades are manually closed at a fresh provider reference price.
 - Account equity reflects realized P&L only. Unrealized P&L is not incorporated into the stored account equity.
 - No FX conversion is performed. The virtual account currency must match the instrument's quote currency. Symbols without a pair suffix are treated as USD-quoted.
-- The v1 server-side limits are 0.75% per trade, 2% aggregate open risk, five open trades, and minimum 2:1 reward/risk.
+- The v1 server-side limits are 0.75% per trade, 2% aggregate open risk, 1x maximum gross open notional exposure, five open trades, and minimum 2:1 reward/risk.
 - The v1 trade ledger does not model margin, financing, funding, borrow costs, contract multipliers, partial fills, or exchange queue position.
 
 ## Security and execution boundary
@@ -49,39 +50,42 @@ Live execution remains disabled. This implementation does not call a broker or e
 
 ## Persistence
 
-Migration: `supabase/migrations/20261220190000_execution_simulation_trade_lifecycle.sql`
+Migrations:
+- `supabase/migrations/20261219220000_execution_simulation_accounts.sql`
+- `supabase/migrations/20261220190000_execution_simulation_trade_lifecycle.sql`
 
 Tables:
 - `simulation_accounts` — explicit user-owned starting equity and realized account equity.
-- `simulation_trades` — immutable trade parameters plus lifecycle status and realized close outcome.
-- `simulation_trade_events` — append-only lifecycle event records.
+- `simulation_trades` — trade parameters, pricing provenance and lifecycle status/outcome.
+- `simulation_trade_events` — append-only lifecycle event records, including closing quote provenance.
 
 RPCs:
+- `create_simulation_account`
+- `get_simulation_accounts`
 - `open_simulation_trade`
 - `list_simulation_trades`
 - `close_simulation_trade`
 
-The migration is not applied to any connected or production database. It must pass the disposable PostgreSQL integration workflow before release.
+The migrations have not been applied to any connected or production database. The integration workflow applies them only to a disposable PostgreSQL 16 service.
 
 ## Validation status
 
-- Frontend workspace tests: 36 passed across 7 test files; production build passed on implementation commit `41f8db7e66a55ec8bbab293a6144b7fbd00e29b5`.
-- Backend CI: 684 passed, 1 skipped on that implementation commit.
-- Disposable PostgreSQL 16 integration: 94 passed on that implementation commit. The run applied the execution-intent, simulation-account and paper-trade lifecycle migrations to a fresh PostgreSQL 16 service, including idempotent replay, USDT account currency and append-only event checks.
+- Previous implementation head `a0049cd3c667530826bd23e5136faa65be3a53d8`: backend CI passed; PostgreSQL 16 integration passed (94 tests); frontend tests and production build passed.
+- Subsequent changes add signal-to-paper-trade handoff, a focused frontend prefill test, closing quote timestamp audit data, and a gross notional exposure cap with a PostgreSQL regression test.
+- CI is being rerun against the exact latest head. The previous passing results do not certify the subsequent changes.
+- Vercel preview deployment is blocked by the account's daily free deployment quota. This does not establish a source-code build failure.
 - Independent code review: pending.
 - Authenticated browser acceptance against a disposable database: pending.
 - PR #284 remains draft and unmerged. No production deployment has been performed.
 
 ## Remaining engineering work before release
 
-1. Complete PostgreSQL integration validation for the new migration, including concurrency and owner-isolation cases.
-2. Add and verify open-position mark-to-market P&L and account equity projection.
-3. Add explicit fee/slippage assumptions and versioned fill-model behavior before calling the simulation realistic.
-4. Implement stop-loss/take-profit monitoring only with a separately reviewed, reliable scheduler and stale-data fail-closed behavior.
-5. Add authenticated browser acceptance for account creation, quote review, trade open, restart persistence, manual close and history.
-6. Complete independent security review and verify exact-head CI.
-7. Obtain explicit user approval before merge, production migration, or deployment.
+1. Complete exact-head CI and inspect all test output, including the new exposure-cap and quote-provenance tests.
+2. Complete independent security review, including database RPC ownership, idempotency, concurrency and owner-isolation behavior.
+3. Complete authenticated browser acceptance for account creation, signal handoff, quote review, trade open, restart persistence, manual close and history.
+4. Decide whether a later simulation version should add mark-to-market equity, fees/slippage and automatic stop/target monitoring. Those are not part of v1.
+5. Obtain explicit user approval before merge, production migration, or deployment.
 
 ## Release rule
 
-Passing unit/API tests alone does not constitute delivery acceptance. The feature is not production-ready until the PostgreSQL migration, security review and authenticated browser acceptance are complete. Live execution remains disabled regardless of paper-trading release status.
+Passing unit/API tests alone does not constitute delivery acceptance. The feature is not production-ready until exact-head PostgreSQL integration, security review and authenticated browser acceptance are complete. Live execution remains disabled regardless of paper-trading release status.
