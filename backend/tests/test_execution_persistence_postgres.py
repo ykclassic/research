@@ -27,6 +27,13 @@ SIMULATION_MIGRATION_PATH = (
     / "20261219220000_execution_simulation_accounts.sql"
 )
 
+SIMULATION_TRADES_MIGRATION_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "supabase"
+    / "migrations"
+    / "20261220190000_execution_simulation_trade_lifecycle.sql"
+)
+
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -44,6 +51,7 @@ def migrated_postgres() -> None:
         connection.execute("GRANT CREATE ON SCHEMA extensions TO PUBLIC, anon, authenticated, service_role")
         connection.execute(MIGRATION_PATH.read_text(encoding="utf-8"))
         connection.execute(SIMULATION_MIGRATION_PATH.read_text(encoding="utf-8"))
+        connection.execute(SIMULATION_TRADES_MIGRATION_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -1243,3 +1251,178 @@ def test_simulation_account_table_and_rpcs_are_not_available_to_browser_roles(db
         "has_function_privilege('authenticated', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute'), "
         "has_function_privilege('service_role', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute')"
     ).fetchone() == (False, False, True)
+
+
+def _create_simulation_account(db, user_id: str, currency: str = "USD", equity: int = 10000):
+    return db.execute(
+        "select account_id from public.create_simulation_account(%s, %s, %s)",
+        (user_id, currency, equity),
+    ).fetchone()[0]
+
+
+def _open_simulation_trade(
+    db,
+    user_id: str,
+    account_id,
+    *,
+    key: str | None = None,
+    symbol: str = "BTC/USD",
+    side: str = "LONG",
+    quantity: str = "0.01",
+    entry: str = "100000",
+    stop: str = "99000",
+    target: str = "102000",
+    observed_at: datetime | None = None,
+):
+    return db.execute(
+        """select trade_id, created, status from public.open_simulation_trade(
+          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+        )""",
+        (
+            user_id,
+            account_id,
+            key or f"paper-trade-{uuid4().hex}",
+            symbol,
+            side,
+            quantity,
+            entry,
+            stop,
+            target,
+            "test-provider",
+            observed_at or datetime.now(timezone.utc),
+            "provider_reference_no_fee_v1",
+        ),
+    ).fetchone()
+
+
+def test_simulation_trade_open_is_owner_scoped_and_idempotent(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    key = f"paper-trade-{uuid4().hex}"
+    trade_id, created, status = _open_simulation_trade(db, user_id, account_id, key=key)
+    again_id, created_again, again_status = _open_simulation_trade(db, user_id, account_id, key=key)
+
+    assert trade_id == again_id
+    assert created is True
+    assert created_again is False
+    assert status == again_status == "OPEN"
+    assert db.execute(
+        "select count(*) from public.simulation_trade_events where trade_id=%s and event_type='TRADE_OPENED'",
+        (trade_id,),
+    ).fetchone()[0] == 1
+
+    foreign_id = _new_user(db)
+    assert db.execute(
+        "select count(*) from public.list_simulation_trades(%s, %s)",
+        (foreign_id, account_id),
+    ).fetchone()[0] == 0
+
+
+def test_simulation_trade_enforces_reward_risk_and_per_trade_risk(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+
+    with pytest.raises(psycopg.Error, match="reward-to-risk"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                target="101000",
+            )
+
+    with pytest.raises(psycopg.Error, match="0.75 percent per-trade risk"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                quantity="0.1",
+            )
+
+
+def test_simulation_trade_enforces_aggregate_open_risk_and_open_trade_cap(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    for _ in range(2):
+        _open_simulation_trade(
+            db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+            quantity="0.075",
+        )
+    with pytest.raises(psycopg.Error, match="aggregate open simulation risk"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                quantity="0.075",
+            )
+
+
+def test_simulation_trade_rejects_stale_quote_and_currency_mismatch(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    with pytest.raises(psycopg.Error, match="stale"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                observed_at=datetime.now(timezone.utc) - timedelta(seconds=30),
+            )
+
+    with pytest.raises(psycopg.Error, match="currency must match"):
+        with db.transaction():
+            _open_simulation_trade(
+                db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
+                symbol="USD/JPY",
+            )
+
+
+def test_simulation_trade_close_updates_realized_equity_once(db) -> None:
+    user_id = _new_user(db)
+    account_id = _create_simulation_account(db, user_id)
+    trade_id, created, _ = _open_simulation_trade(db, user_id, account_id)
+    assert created is True
+
+    closed = db.execute(
+        """select trade_id, status, realized_pnl from public.close_simulation_trade(
+          %s,%s, %s, %s, %s, 'MANUAL'
+        )""",
+        (user_id, trade_id, "101000", "test-provider", datetime.now(timezone.utc)),
+    ).fetchone()
+    assert closed == (trade_id, "CLOSED", Decimal("10.0000000000"))
+
+    account = db.execute(
+        "select cash_balance, current_equity, account_version from public.simulation_accounts where id=%s",
+        (account_id,),
+    ).fetchone()
+    assert account[0] == Decimal("10010.0000000000")
+    assert account[1] == Decimal("10010.0000000000")
+    assert account[2] == 2
+
+    with pytest.raises(psycopg.Error, match="open simulation trade is unavailable"):
+        with db.transaction():
+            db.execute(
+                """select * from public.close_simulation_trade(
+                  %s,%s, %s, %s, %s, 'MANUAL'
+                )""",
+                (user_id, trade_id, "101000", "test-provider", datetime.now(timezone.utc)),
+            )
+
+
+def test_simulation_trade_rpcs_are_not_directly_available_to_browser_roles(db) -> None:
+    for table in ("simulation_trades", "simulation_trade_events"):
+        assert db.execute(
+            "select relrowsecurity from pg_class where oid=%s::regclass",
+            (f"public.{table}",),
+        ).fetchone()[0] is True
+        for role in ("anon", "authenticated", "service_role"):
+            assert db.execute(
+                "select has_table_privilege(%s, %s, 'SELECT')",
+                (role, f"public.{table}"),
+            ).fetchone()[0] is False
+
+    for signature in (
+        "public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)",
+        "public.list_simulation_trades(uuid,uuid)",
+        "public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,text)",
+    ):
+        assert db.execute(
+            "select has_function_privilege('anon', %s::regprocedure, 'execute'), "
+            "has_function_privilege('authenticated', %s::regprocedure, 'execute'), "
+            "has_function_privilege('service_role', %s::regprocedure, 'execute')",
+            (signature, signature, signature),
+        ).fetchone() == (False, False, True)
