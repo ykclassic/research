@@ -53,11 +53,13 @@ export default function PaperTradingPage({
   const [takeProfit, setTakeProfit] = useState("");
   const [reviewedQuote, setReviewedQuote] = useState<Quote | null>(null);
   const [tradeIdempotencyKey, setTradeIdempotencyKey] = useState<string | null>(null);
+  const [signalPrefill, setSignalPrefill] = useState<CryptoSignal | null>(null);
 
   const selectedAccount = accounts.find((account) => account.account_id === accountId) ?? null;
 
   useEffect(() => {
     if (!initialSignal) return;
+    setSignalPrefill(initialSignal);
     setSymbol(initialSignal.symbol);
     setSide(initialSignal.signal === "SELL" || initialSignal.signal === "STRONG_SELL" ? "SHORT" : "LONG");
     setStopLoss(initialSignal.stop_loss == null ? "" : String(initialSignal.stop_loss));
@@ -301,11 +303,11 @@ export default function PaperTradingPage({
             <div className="panel-head">
               <div><h3>Open a paper trade</h3><span>Entry is taken from the server-side provider quote, not a client-supplied price.</span></div>
             </div>
-            {initialSignal && (
+            {signalPrefill && (
               <div className="eligibility" role="status">
                 <ShieldCheck size={16} />
                 <div>
-                  <strong>Signal details loaded: {initialSignal.symbol} · {initialSignal.signal}</strong>
+                  <strong>Signal details loaded: {signalPrefill.symbol} · {signalPrefill.signal}</strong>
                   <span>Stop loss and take profit were prefilled from the qualified signal. Enter position quantity, review a fresh provider price, and confirm the simulated trade.</span>
                 </div>
               </div>
