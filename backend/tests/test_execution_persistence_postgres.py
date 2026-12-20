@@ -1367,13 +1367,13 @@ def test_simulation_trade_enforces_aggregate_open_risk(db) -> None:
     for _ in range(2):
         _open_simulation_trade(
             db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
-            quantity="0.075",
+            quantity="0.025", stop="97000", target="106000",
         )
     with pytest.raises(psycopg.Error, match="aggregate open simulation risk"):
         with db.transaction():
             _open_simulation_trade(
                 db, user_id, account_id, key=f"paper-trade-{uuid4().hex}",
-                quantity="0.075",
+                quantity="0.025", stop="97000", target="106000",
             )
 
 
