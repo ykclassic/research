@@ -65,9 +65,9 @@ The migration is not applied to any connected or production database. It must pa
 
 ## Validation status
 
-- Frontend chart/workspace tests and production build: passed on implementation commit `9f1be130fe77813bc68b1173eb6567a8d6eaa1b4`.
+- Frontend chart/workspace tests and production build: passed on implementation commit `37b0287ddee41744a6d6c1d326c551412afc3da2`.
 - Backend CI: 684 passed, 1 skipped on that implementation commit.
-- Disposable PostgreSQL integration: 92 passed on that implementation commit. The run applied the execution-intent, simulation-account and paper-trade lifecycle migrations to a fresh PostgreSQL 16 service.
+- Disposable PostgreSQL 16 integration: 93 passed on that implementation commit. The run applied the execution-intent, simulation-account and paper-trade lifecycle migrations to a fresh PostgreSQL 16 service, including idempotent replay and append-only event checks.
 - Independent code review: pending.
 - Authenticated browser acceptance against a disposable database: pending.
 - PR #284 remains draft and unmerged. No production deployment has been performed.
