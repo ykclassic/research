@@ -1423,7 +1423,7 @@ def test_simulation_trade_rpcs_are_not_directly_available_to_browser_roles(db) -
             ).fetchone()[0] is False
 
     for signature in (
-        "public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)",
+        "public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,numeric,text,timestamptz,text)",
         "public.list_simulation_trades(uuid,uuid)",
         "public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,text)",
     ):
