@@ -7,11 +7,12 @@ from pydantic import ValidationError
 
 from app.agents.context import SignalAnalysisContext
 from app.agents.contracts import AgentAssessment, AgentRunResult, AgentRunStatus
+from app.agents.policies import AgentCapability, AgentPolicy
 from app.agents.registry import AgentRegistration, AgentRegistry
 
 
 class AgentOrchestrator:
-    """Run read-only specialist assessments with bounded concurrency.
+    """Run specialist assessments with bounded concurrency and timeouts.
 
     Agent failures are returned as typed statuses. They never change the
     deterministic signal decision or create an execution permission.
@@ -28,6 +29,17 @@ class AgentOrchestrator:
         registration: AgentRegistration,
         context: SignalAnalysisContext,
     ) -> AgentRunResult:
+        policy = AgentPolicy(allowed_capabilities=registration.capabilities)
+        try:
+            policy.require(AgentCapability.READ_SIGNAL)
+            policy.require(AgentCapability.WRITE_ASSESSMENT)
+        except PermissionError:
+            return AgentRunResult(
+                agent_id=registration.agent_id,
+                status=AgentRunStatus.FAILED,
+                error_code="AGENT_CAPABILITY_MISSING",
+            )
+
         async with self._semaphore:
             try:
                 raw = await asyncio.wait_for(
