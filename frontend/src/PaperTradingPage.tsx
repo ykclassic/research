@@ -15,6 +15,17 @@ import {
   CryptoSignal,
 } from "./api";
 
+export function paperTradePrefill(
+  signal: Pick<CryptoSignal, "symbol" | "signal" | "stop_loss" | "take_profit">,
+): { symbol: string; side: "LONG" | "SHORT"; stopLoss: string; takeProfit: string } {
+  return {
+    symbol: signal.symbol,
+    side: signal.signal === "SELL" || signal.signal === "STRONG_SELL" ? "SHORT" : "LONG",
+    stopLoss: signal.stop_loss == null ? "" : String(signal.stop_loss),
+    takeProfit: signal.take_profit == null ? "" : String(signal.take_profit),
+  };
+}
+
 function amount(value: string, currency: string): string {
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";
@@ -60,10 +71,11 @@ export default function PaperTradingPage({
   useEffect(() => {
     if (!initialSignal) return;
     setSignalPrefill(initialSignal);
-    setSymbol(initialSignal.symbol);
-    setSide(initialSignal.signal === "SELL" || initialSignal.signal === "STRONG_SELL" ? "SHORT" : "LONG");
-    setStopLoss(initialSignal.stop_loss == null ? "" : String(initialSignal.stop_loss));
-    setTakeProfit(initialSignal.take_profit == null ? "" : String(initialSignal.take_profit));
+    const prefill = paperTradePrefill(initialSignal);
+    setSymbol(prefill.symbol);
+    setSide(prefill.side);
+    setStopLoss(prefill.stopLoss);
+    setTakeProfit(prefill.takeProfit);
     setReviewedQuote(null);
     setTradeIdempotencyKey(null);
     onInitialSignalApplied?.();
