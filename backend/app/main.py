@@ -1,3 +1,4 @@
+import logging
 import os
 from contextlib import asynccontextmanager
 from time import perf_counter
@@ -45,6 +46,9 @@ from app.security import VERCEL_ORIGIN_REGEX
 from app.services.system_status import APPLICATION_VERSION
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
@@ -61,7 +65,7 @@ trusted_hosts = [item.strip() for item in settings.trusted_hosts.split(",") if i
 # Vercel creates a new HTTPS origin for each production/preview deployment and
 # branch URL. Keep the explicit CORS allow-list for fixed origins, while also
 # allowing only this project's Vercel hostname family. This is required because
-# browser credentials cannot use a wildcard CORS origin.
+# browser credentials cannot use a wildcard origin.
 vercel_origin_regex = VERCEL_ORIGIN_REGEX
 
 app.add_middleware(
@@ -83,6 +87,15 @@ app.add_middleware(
 async def security_headers(request: Request, call_next):
     started = perf_counter()
     response = await call_next(request)
+    if request.method == "OPTIONS" and response.status_code >= 400:
+        logger.warning(
+            "CORS preflight rejected: path=%s origin=%s requested_method=%s requested_headers=%s status=%s",
+            request.url.path,
+            request.headers.get("origin", ""),
+            request.headers.get("access-control-request-method", ""),
+            request.headers.get("access-control-request-headers", ""),
+            response.status_code,
+        )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
