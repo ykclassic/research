@@ -50,6 +50,21 @@ create table if not exists public.simulation_trade_events (
 create index if not exists simulation_trade_events_trade_seq_idx
   on public.simulation_trade_events(trade_id, event_seq);
 
+create or replace function public.reject_simulation_trade_event_mutation()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $reject_simulation_trade_event_mutation$
+begin
+  raise exception 'simulation trade events are append-only' using errcode = '55000';
+end;
+$reject_simulation_trade_event_mutation$;
+
+create trigger simulation_trade_events_append_only
+before update or delete on public.simulation_trade_events
+for each row execute function public.reject_simulation_trade_event_mutation();
+
 alter table public.simulation_trades enable row level security;
 alter table public.simulation_trade_events enable row level security;
 revoke all on public.simulation_trades, public.simulation_trade_events
@@ -315,6 +330,8 @@ grant usage, select on sequence public.simulation_trade_events_event_seq_seq
   to execution_persistence_owner;
 alter table public.simulation_trades owner to execution_persistence_owner;
 alter table public.simulation_trade_events owner to execution_persistence_owner;
+alter function public.reject_simulation_trade_event_mutation()
+  owner to execution_persistence_owner;
 alter function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)
   owner to execution_persistence_owner;
 alter function public.list_simulation_trades(uuid,uuid)
@@ -322,6 +339,8 @@ alter function public.list_simulation_trades(uuid,uuid)
 alter function public.close_simulation_trade(uuid,uuid,numeric,text,timestamptz,text)
   owner to execution_persistence_owner;
 
+revoke all on function public.reject_simulation_trade_event_mutation()
+  from public, anon, authenticated, service_role;
 revoke all on function public.open_simulation_trade(uuid,uuid,text,text,text,numeric,numeric,numeric,numeric,text,timestamptz,text)
   from public, anon, authenticated;
 revoke all on function public.list_simulation_trades(uuid,uuid)
