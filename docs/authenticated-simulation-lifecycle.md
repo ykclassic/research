@@ -15,7 +15,7 @@ Live execution remains disabled. This implementation does not call a broker or e
 - Transactional open/list/close operations. Trade opening checks account ownership/status, idempotency, quote freshness, currency compatibility, reward/risk, per-trade risk, aggregate open risk, and open-trade count.
 - API routes for list/open/manual close. The server obtains the provider reference price; it does not accept a client-supplied execution price.
 - The frontend asks the user to review a fresh LIVE quote and explicitly confirm. The server rejects if the current provider reference price has moved more than 0.05% from the reviewed value.
-- Paper Trading workspace for explicit account initialization, review/confirm, open positions, manual close, and trade history.
+- Paper Trading workspace for explicit account initialization, review/confirm, open positions, manual close, and trade history. Qualified signals can prefill the symbol, direction, stop-loss and take-profit fields, but never submit a trade automatically.
 - Backend API regression tests and disposable-PostgreSQL migration contract tests.
 
 ## Explicit v1 simulation limitations
