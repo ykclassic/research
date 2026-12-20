@@ -61,7 +61,7 @@ begin
   ) values (
     p_user_id, p_currency, p_initial_equity, p_initial_equity, p_initial_equity
   )
-  on conflict (user_id, currency) do nothing
+  on conflict on constraint simulation_accounts_user_id_currency_key do nothing
   returning * into v_account;
 
   if found then
