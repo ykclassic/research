@@ -1271,13 +1271,14 @@ def _open_simulation_trade(
     side: str = "LONG",
     quantity: str = "0.01",
     entry: str = "100000",
+    expected_entry: str | None = None,
     stop: str = "99000",
     target: str = "102000",
     observed_at: datetime | None = None,
 ):
     return db.execute(
         """select trade_id, created, status from public.open_simulation_trade(
-          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
+          %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s
         )""",
         (
             user_id,
@@ -1287,6 +1288,7 @@ def _open_simulation_trade(
             side,
             quantity,
             entry,
+            expected_entry or entry,
             stop,
             target,
             "test-provider",
@@ -1303,7 +1305,7 @@ def test_simulation_trade_open_is_owner_scoped_and_idempotent(db) -> None:
     trade_id, created, status = _open_simulation_trade(db, user_id, account_id, key=key)
     again_id, created_again, again_status = _open_simulation_trade(db, user_id, account_id, key=key)
     refreshed_id, refreshed_created, _ = _open_simulation_trade(
-        db, user_id, account_id, key=key, entry="99900",
+        db, user_id, account_id, key=key, entry="99900", expected_entry="100000",
     )
 
     assert trade_id == again_id == refreshed_id
