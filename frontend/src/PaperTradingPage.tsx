@@ -45,6 +45,7 @@ export default function PaperTradingPage({
   const [stopLoss, setStopLoss] = useState("");
   const [takeProfit, setTakeProfit] = useState("");
   const [reviewedQuote, setReviewedQuote] = useState<Quote | null>(null);
+  const [tradeIdempotencyKey, setTradeIdempotencyKey] = useState<string | null>(null);
 
   const selectedAccount = accounts.find((account) => account.account_id === accountId) ?? null;
 
@@ -119,6 +120,7 @@ export default function PaperTradingPage({
         throw new Error("A fresh LIVE provider quote is required. Refresh the market data and review again.");
       }
       setReviewedQuote(quote);
+      setTradeIdempotencyKey((current) => current ?? "pf-paper-" + crypto.randomUUID());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Unable to retrieve a fresh review price.");
     } finally {
@@ -128,7 +130,7 @@ export default function PaperTradingPage({
 
   const submitTrade = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selectedAccount || !reviewedQuote?.price) return;
+    if (!selectedAccount || !reviewedQuote?.price || !tradeIdempotencyKey) return;
     const confirmation = [
       "Confirm paper trade?",
       symbol.toUpperCase() + " · " + side,
@@ -150,12 +152,13 @@ export default function PaperTradingPage({
         expected_entry_price: String(reviewedQuote.price),
         stop_loss: stopLoss,
         take_profit: takeProfit,
-        idempotency_key: "pf-paper-" + crypto.randomUUID(),
+        idempotency_key: tradeIdempotencyKey,
       });
       setQuantity("");
       setStopLoss("");
       setTakeProfit("");
       setReviewedQuote(null);
+      setTradeIdempotencyKey(null);
       await refreshTrades(selectedAccount.account_id);
       await load(true);
     } catch (cause) {
@@ -183,7 +186,10 @@ export default function PaperTradingPage({
 
   const openTrades = trades.filter((trade) => trade.status === "OPEN");
   const closedTrades = trades.filter((trade) => trade.status === "CLOSED");
-  const invalidateReview = () => setReviewedQuote(null);
+  const invalidateReview = () => {
+    setReviewedQuote(null);
+    setTradeIdempotencyKey(null);
+  };
 
   return (
     <div className="app">
