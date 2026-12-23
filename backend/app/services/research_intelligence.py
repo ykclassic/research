@@ -16,7 +16,7 @@ from app.models.research_intelligence import (
     WatchpointEvent,
 )
 from app.services.news_research_resilient import news_research
-from app.services.supabase_data import DataRequestError, _request
+from app.services.supabase_data import DataRequestError, _request, service_request
 from app.services.phase9_infrastructure import reproducibility_hash
 
 
@@ -184,15 +184,16 @@ def create_snapshot(
         "state": state,
         "engine_version": ENGINE_VERSION,
     }
-    row = _request("POST", "research_snapshots", access_token, json=payload, prefer="return=representation").json()
-    if not row:
-        raise DataRequestError("Research snapshot was not created.")
-    snapshot_id = str(row[0]["id"])
-    provenance_rows = _build_provenance(snapshot_id, user_id, report, observed_at, signal_state)
-    if provenance_rows:
-        _request("POST", "research_provenance", access_token, json=provenance_rows, prefer="return=representation")
-    snapshot = _snapshot(row[0])
-    return snapshot.model_copy(update={"provenance": _load_provenance(access_token, user_id, snapshot_id)})
+    provenance_rows = _build_provenance("", user_id, report, observed_at, signal_state)
+    persisted = _request(
+        "POST", "rpc/persist_research_snapshot_with_provenance", access_token,
+        json={"p_snapshot": payload, "p_provenance": provenance_rows},
+    ).json()
+    row = persisted[0] if isinstance(persisted, list) and persisted else persisted
+    if not isinstance(row, dict) or not row.get("id"):
+        raise DataRequestError("Research snapshot and provenance were not persisted.")
+    snapshot = _snapshot(row)
+    return snapshot.model_copy(update={"provenance": _load_provenance(access_token, user_id, str(row["id"]))})
 
 
 def save_snapshot(access_token: str, user_id: str, snapshot_id: str) -> ResearchSnapshot:
@@ -368,14 +369,18 @@ def evaluate_watchpoints(access_token: str, user_id: str, snapshot: ResearchSnap
         if not watchpoint.enabled:
             continue
         matched, observed = _evaluate(watchpoint, snapshot)
-        should_trigger = matched and watchpoint.last_state is not True
-        _request("PATCH", "research_watchpoints", access_token, params={"id": f"eq.{watchpoint.id}", "user_id": f"eq.{user_id}"}, json={"last_state": matched, "last_triggered_at": datetime.now(timezone.utc).isoformat() if should_trigger else watchpoint.last_triggered_at})
-        if should_trigger:
-            message = f"{watchpoint.name}: {watchpoint.field} {watchpoint.operator} {watchpoint.value!r}; observed {observed!r}."
-            row = _request("POST", "research_watchpoint_events", access_token, json={"user_id": user_id, "watchpoint_id": watchpoint.id, "symbol": snapshot.symbol, "event_type": "WATCHPOINT", "message": message, "observed_value": observed, "triggered_at": datetime.now(timezone.utc).isoformat()}, prefer="return=representation").json()
-            if row:
-                events.append(_event(row[0]))
+        message = f"{watchpoint.name}: {watchpoint.field} {watchpoint.operator} {watchpoint.value!r}; observed {observed!r}."
+        payload = _request(
+            "POST", "rpc/record_research_watchpoint_evaluation", access_token,
+            json={"p_user_id": user_id, "p_watchpoint_id": watchpoint.id,
+                  "p_snapshot_id": snapshot.id, "p_matched": matched,
+                  "p_observed_value": observed, "p_message": message},
+        ).json()
+        row = payload[0] if isinstance(payload, list) and payload else payload
+        if isinstance(row, dict) and row.get("id"):
+            events.append(_event(row))
     return events
+
 
 
 def list_watchpoint_events(access_token: str, user_id: str, limit: int = 50) -> list[WatchpointEvent]:
