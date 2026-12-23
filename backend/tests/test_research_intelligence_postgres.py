@@ -104,6 +104,7 @@ def test_snapshot_and_provenance_rollback_together_on_invalid_provenance(databas
         "method": "test", "engine_version": "test",
     }]
     with psycopg.connect(database) as conn:
+        conn.execute("SELECT set_config('request.jwt.claim.role', 'service_role', true)")
         with pytest.raises(psycopg.Error):
             conn.execute(
                 "SELECT public.persist_research_snapshot_with_provenance(%s::jsonb,%s::jsonb)",
@@ -116,6 +117,7 @@ def test_snapshot_and_provenance_rollback_together_on_invalid_provenance(databas
 
 def test_repeated_watchpoint_evaluation_is_idempotent(database):
     with psycopg.connect(database) as conn:
+        conn.execute("SELECT set_config('request.jwt.claim.role', 'service_role', true)")
         snapshot = conn.execute("""
             INSERT INTO public.research_snapshots(user_id,symbol,snapshot_type,snapshot_at,engine_version)
             VALUES (%s,'BTC','SESSION',now(),'test') RETURNING id
