@@ -72,3 +72,30 @@ describe("asynchronous entitlement loading", () => {
     }
   });
 });
+
+
+describe("billing read request timeout", () => {
+  it("fails a stalled entitlement read within the configured timeout", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          const error = new Error("Aborted");
+          error.name = "AbortError";
+          reject(error);
+        }, { once: true });
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const pending = getEntitlementsWithRetry(1, 0);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await expect(pending).rejects.toThrow("timed out after 20 seconds");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
