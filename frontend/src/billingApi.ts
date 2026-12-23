@@ -12,7 +12,44 @@ const local=host==="localhost"||host==="127.0.0.1"||host==="[::1]";
 const API_BASE=(configured&&(!local||!/^https?:\/\/(localhost|127\.0\.0\.1)/i.test(configured)))?configured:(local?(configured||"http://localhost:8000"):PROD);
 const csrf=()=>document.cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith("mr_csrf="))?.slice(8)??sessionStorage.getItem("mr_csrf_token");
 async function csrfToken(){const r=await fetch(API_BASE+"/api/auth/csrf",{credentials:"include"});if(!r.ok)throw new Error("Authentication session expired.");const token=r.headers.get("X-CSRF-Token");if(!token)throw new Error("CSRF token unavailable.");sessionStorage.setItem("mr_csrf_token",token);return token;}
-async function billingRequest<T>(path:string,init:RequestInit={}):Promise<T>{const headers=new Headers(init.headers);headers.set("Content-Type","application/json");if(init.method&&init.method!=="GET"){let token=csrf();if(!token)token=await csrfToken();headers.set("X-CSRF-Token",token)}const r=await fetch(API_BASE+"/api"+path,{...init,credentials:"include",headers});if(!r.ok){let d="Billing request failed.";try{const b=await r.json();if(typeof b.detail==="string")d=b.detail}catch{}throw new Error(d)}return r.status===204?undefined as T:await r.json() as T}
+const BILLING_READ_TIMEOUT_MS = 20_000;
+
+async function billingRequest<T>(path:string,init:RequestInit={}):Promise<T>{
+  const method=(init.method??"GET").toUpperCase();
+  const headers=new Headers(init.headers);
+  headers.set("Content-Type","application/json");
+  if(method!=="GET"){
+    let token=csrf();
+    if(!token)token=await csrfToken();
+    headers.set("X-CSRF-Token",token);
+  }
+
+  // Bound read requests so a sleeping or unreachable API cannot leave
+  // entitlement-dependent navigation in its loading state indefinitely.
+  const controller=method==="GET"?new AbortController():null;
+  const timeout=controller?globalThis.setTimeout(()=>controller.abort(),BILLING_READ_TIMEOUT_MS):null;
+  try{
+    const r=await fetch(API_BASE+"/api"+path,{
+      ...init,
+      credentials:"include",
+      headers,
+      ...(controller?{signal:controller.signal}:{}),
+    });
+    if(!r.ok){
+      let d="Billing request failed.";
+      try{const b=await r.json();if(typeof b.detail==="string")d=b.detail}catch{}
+      throw new Error(d);
+    }
+    return r.status===204?undefined as T:await r.json() as T;
+  }catch(error){
+    if(controller?.signal.aborted){
+      throw new Error(`Billing read request timed out after ${BILLING_READ_TIMEOUT_MS/1000} seconds.`);
+    }
+    throw error;
+  }finally{
+    if(timeout!==null)globalThis.clearTimeout(timeout);
+  }
+}
 export const getBillingPlans=()=>billingRequest<{plans:BillingPlan[];billing_test_mode:boolean}>("/billing/plans");
 export const getEntitlements=()=>billingRequest<EntitlementSnapshot>("/billing/entitlements");
 
