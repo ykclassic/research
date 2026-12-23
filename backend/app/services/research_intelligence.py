@@ -445,21 +445,26 @@ async def persist_catalyst_events(access_token: str, user_id: str, symbol: str, 
 
 
 async def run_research_intelligence_cycle(access_token: str, interval_minutes: int = 15) -> dict[str, int]:
-    """Materialize watched-asset state and evaluate watchpoints on a bounded cadence."""
-    now = datetime.now(timezone.utc)
+    """Run one claimed research cycle per user/symbol target."""
     rows = _request(
         "GET", "research_watchpoints", access_token,
         params={"select": "user_id,symbol", "enabled": "eq.true", "limit": "1000"},
     ).json()
     targets = sorted({(str(row["user_id"]), str(row["symbol"]).upper()) for row in rows})
     service = ResearchReportService()
-    snapshots = 0
-    events = 0
-    failures = 0
-    catalysts_persisted = 0
+    snapshots = events = failures = catalysts_persisted = 0
     for user_id, symbol in targets:
+        claim_token = None
+        completed = False
         try:
-            if _due_snapshot_exists(access_token, user_id, symbol, now, interval_minutes):
+            claim_response = service_request(
+                "POST", "rpc/claim_research_intelligence_target",
+                json={"p_user_id": user_id, "p_symbol": symbol,
+                      "p_interval_minutes": interval_minutes, "p_lease_seconds": 900},
+            )
+            claim_payload = claim_response.json()
+            claim_token = claim_payload[0] if isinstance(claim_payload, list) and claim_payload else claim_payload
+            if not claim_token:
                 continue
             configuration = None
             try:
@@ -476,7 +481,19 @@ async def run_research_intelligence_cycle(access_token: str, interval_minutes: i
             except Exception:
                 pass
             snapshots += 1
+            completed = True
         except Exception:
             failures += 1
+        finally:
+            if claim_token:
+                try:
+                    service_request(
+                        "POST", "rpc/release_research_intelligence_claim",
+                        json={"p_user_id": user_id, "p_symbol": symbol,
+                              "p_claim_token": claim_token, "p_completed": completed},
+                    )
+                except Exception:
+                    # The lease expires automatically; a failed release must not
+                    # cause a second worker to steal an active claim.
+                    pass
     return {"targets": len(targets), "snapshots_created": snapshots, "watchpoint_events": events, "catalysts_persisted": catalysts_persisted, "failed_targets": failures}
-
