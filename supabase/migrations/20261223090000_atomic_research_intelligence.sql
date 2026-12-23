@@ -84,7 +84,7 @@ begin
     if jsonb_typeof(p_snapshot) <> 'object' or jsonb_typeof(p_provenance) <> 'array' then
         raise exception 'Snapshot and provenance payloads have invalid shapes';
     end if;
-    if auth.role() <> 'service_role' and auth.uid() is distinct from (p_snapshot->>'user_id')::uuid then
+    if auth.role() is distinct from 'service_role' and auth.uid() is distinct from (p_snapshot->>'user_id')::uuid then
         raise exception 'Not authorized to persist this snapshot';
     end if;
     insert into public.research_snapshots
@@ -122,7 +122,7 @@ language plpgsql security definer set search_path = public, pg_temp
 as $$
 declare v_watch public.research_watchpoints%rowtype; v_event public.research_watchpoint_events%rowtype;
 begin
-    if auth.role() <> 'service_role' and auth.uid() is distinct from p_user_id then
+    if auth.role() is distinct from 'service_role' and auth.uid() is distinct from p_user_id then
         raise exception 'Not authorized to evaluate this watchpoint';
     end if;
     select * into v_watch from public.research_watchpoints
