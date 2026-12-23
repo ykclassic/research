@@ -37,6 +37,7 @@ def database():
             AS $$ SELECT current_setting('request.jwt.claim.role', true) $$;
         """)
         conn.execute((root / "supabase/migrations/20260923150000_phase4_research_intelligence.sql").read_text())
+        conn.execute((root / "supabase/migrations/20260923194500_phase4_completion_gates.sql").read_text())
         conn.execute((root / "supabase/migrations/20261223090000_atomic_research_intelligence.sql").read_text())
         conn.execute("INSERT INTO auth.users(id) VALUES (%s) ON CONFLICT DO NOTHING", (USER_ID,))
     yield DATABASE_URL
@@ -180,3 +181,25 @@ def test_authenticated_rpcs_reject_missing_jwt_identity(database):
                 (psycopg.types.json.Jsonb(snapshot), psycopg.types.json.Jsonb([])),
             )
         conn.rollback()
+
+def test_snapshot_persists_provenance_model_version(database):
+    snapshot = {
+        "user_id": str(USER_ID), "symbol": "BTC", "snapshot_type": "SESSION",
+        "snapshot_at": "2026-12-24T00:00:00Z", "state": {}, "engine_version": "engine-test",
+    }
+    provenance = [{
+        "claim_type": "REGIME", "claim": "BTC regime", "analysis": "test analysis",
+        "data": {"regime": "range"}, "sources": ["test-source"],
+        "observed_at": "2026-12-24T00:00:00Z", "method": "test method",
+        "engine_version": "engine-test", "model_version": "model-test-v2",
+    }]
+    with psycopg.connect(database) as conn:
+        conn.execute("SELECT set_config('request.jwt.claim.role', 'service_role', true)")
+        conn.execute(
+            "SELECT public.persist_research_snapshot_with_provenance(%s::jsonb,%s::jsonb)",
+            (psycopg.types.json.Jsonb(snapshot), psycopg.types.json.Jsonb(provenance)),
+        )
+        row = conn.execute(
+            "SELECT model_version, engine_version FROM public.research_provenance"
+        ).fetchone()
+        assert row == ("model-test-v2", "engine-test")
