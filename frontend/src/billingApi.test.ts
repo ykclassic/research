@@ -17,7 +17,6 @@ describe("billing plan feature availability", () => {
 });
 
 describe("asynchronous entitlement loading", () => {
-
   it("retries a transient entitlement API failure before resolving", async () => {
     const response = {
       plan_id: "pro",
@@ -73,7 +72,6 @@ describe("asynchronous entitlement loading", () => {
   });
 });
 
-
 describe("billing read request timeout", () => {
   it("fails a stalled entitlement read within the configured timeout", async () => {
     vi.useFakeTimers();
@@ -90,8 +88,11 @@ describe("billing read request timeout", () => {
 
     try {
       const pending = getEntitlementsWithRetry(1, 0);
+      // Attach the rejection handler before advancing the timer. Otherwise
+      // Vitest can observe the expected abort rejection as temporarily unhandled.
+      const rejection = expect(pending).rejects.toThrow("timed out after 20 seconds");
       await vi.advanceTimersByTimeAsync(20_000);
-      await expect(pending).rejects.toThrow("timed out after 20 seconds");
+      await rejection;
       expect(fetchMock).toHaveBeenCalledTimes(1);
     } finally {
       vi.unstubAllGlobals();
