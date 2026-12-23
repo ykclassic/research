@@ -98,11 +98,12 @@ begin
     loop
         insert into public.research_provenance
             (user_id, snapshot_id, claim_type, claim, analysis, data, sources,
-             observed_at, method, engine_version)
+             observed_at, method, engine_version, model_version)
         values (v_snapshot.user_id, v_snapshot.id, v_item->>'claim_type',
             v_item->>'claim', v_item->>'analysis', coalesce(v_item->'data','{}'::jsonb),
             coalesce(v_item->'sources','[]'::jsonb), (v_item->>'observed_at')::timestamptz,
-            v_item->>'method', v_item->>'engine_version');
+            v_item->>'method', v_item->>'engine_version',
+            coalesce(nullif(v_item->>'model_version', ''), 'deterministic-research'));
     end loop;
     return to_jsonb(v_snapshot);
 end;
