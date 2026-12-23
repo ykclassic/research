@@ -161,3 +161,20 @@ def test_rpc_execute_permissions_are_least_privilege(database):
             SELECT has_function_privilege('anon',
               'public.persist_research_snapshot_with_provenance(jsonb,jsonb)','EXECUTE')
         """).fetchone()[0]
+
+
+
+def test_authenticated_rpcs_reject_missing_jwt_identity(database):
+    snapshot = {
+        "user_id": str(USER_ID), "symbol": "BTC", "snapshot_type": "SESSION",
+        "snapshot_at": "2026-12-24T00:00:00Z", "state": {}, "engine_version": "test",
+    }
+    with psycopg.connect(database) as conn:
+        conn.execute("SELECT set_config('request.jwt.claim.role', '', true)")
+        conn.execute("SELECT set_config('request.jwt.claim.sub', '', true)")
+        with pytest.raises(psycopg.Error, match="Not authorized"):
+            conn.execute(
+                "SELECT public.persist_research_snapshot_with_provenance(%s::jsonb,%s::jsonb)",
+                (psycopg.types.json.Jsonb(snapshot), psycopg.types.json.Jsonb([])),
+            )
+        conn.rollback()
