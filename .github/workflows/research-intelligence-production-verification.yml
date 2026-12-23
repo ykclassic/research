@@ -11,7 +11,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     steps:
       - name: Invoke protected research intelligence scheduler
         env:
@@ -26,24 +26,41 @@ jobs:
           body_file="$(mktemp)"
           trap 'rm -f "$headers_file" "$body_file"' EXIT
 
-          if http_status="$(curl --silent --show-error --max-time 600 \
-            --dump-header "$headers_file" \
-            --output "$body_file" \
-            --write-out '%{http_code}' \
-            -X POST \
-            -H "X-Research-Scheduler-Secret: $RESEARCH_SECRET" \
-            -H "Accept: application/json" \
-            "$RESEARCH_URL/api/research-intelligence/scheduler/run")"; then
-            curl_exit=0
-          else
-            curl_exit=$?
-          fi
+          http_status="000"
+          curl_exit=0
+          for attempt in 1 2 3; do
+            : > "$headers_file"
+            : > "$body_file"
+            if http_status="$(curl --silent --show-error --max-time 600 \
+              --dump-header "$headers_file" \
+              --output "$body_file" \
+              --write-out '%{http_code}' \
+              -X POST \
+              -H "X-Research-Scheduler-Secret: $RESEARCH_SECRET" \
+              -H "Accept: application/json" \
+              "$RESEARCH_URL/api/research-intelligence/scheduler/run")"; then
+              curl_exit=0
+            else
+              curl_exit=$?
+            fi
+
+            if [ "$curl_exit" -eq 0 ] && [ "$http_status" = "429" ] && \
+              grep -Eiq '^x-render-routing:[[:space:]]*hibernate-rate-limited[[:space:]]*\r?$' "$headers_file"; then
+              if [ "$attempt" -lt 3 ]; then
+                delay=$((attempt * 15))
+                echo "Render edge hibernation rate limit confirmed; retrying in ${delay}s (attempt $((attempt + 1))/3)."
+                sleep "$delay"
+                continue
+              fi
+              echo "Render edge hibernation rate limit persisted after 3 attempts." >&2
+            fi
+            break
+          done
 
           echo "Scheduler HTTP status: ${http_status:-000}"
           echo "Selected response headers:"
           awk '{ key=tolower($1); if (key=="content-type:" || key=="retry-after:" || key=="server:" || key=="via:" || key=="cf-ray:" || key=="x-request-id:" || key=="x-correlation-id:" || key=="x-render-routing:" || key=="x-render-origin-server:") print }' "$headers_file"
 
-          # Log response size and JSON shape only; never log response values.
           body_bytes="$(wc -c < "$body_file" | tr -d ' ')"
           echo "Response body bytes: $body_bytes"
           if jq -e . "$body_file" >/dev/null 2>&1; then
@@ -57,7 +74,7 @@ jobs:
           fi
 
           if [ "$curl_exit" -ne 0 ]; then
-            echo "curl transport failure (exit $curl_exit)." >&2
+            echo "curl transport failure (exit $curl_exit); not retrying an ambiguous POST." >&2
             exit "$curl_exit"
           fi
           case "$http_status" in
