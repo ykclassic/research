@@ -147,3 +147,14 @@ jobs:
             (.failed_targets == 0)
           ' "$body_file" >/dev/null
           echo "Research Intelligence response validation: passed"
+
+          # Emit only the five explicitly approved numeric fields. Never print
+          # the raw response body, arbitrary keys, credentials, or response headers.
+          summary="$(jq -c '{
+            targets: .targets,
+            snapshots_created: .snapshots_created,
+            watchpoint_events: .watchpoint_events,
+            catalysts_persisted: .catalysts_persisted,
+            failed_targets: .failed_targets
+          }' "$body_file")"
+          echo "Sanitized Research Intelligence summary: $summary"
