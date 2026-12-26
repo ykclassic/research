@@ -17,18 +17,23 @@ from app.models.execution import (
     ExecutionApprovalDecisionRequest,
     ExecutionRequest,
     ExecutionResult,
+    SimulationAccount,
+    SimulationAccountCreate,
 )
 from app.services.entitlement import FeatureNotEntitledError, require_feature
 from app.services.execution_persistence import (
     get_execution_intent_approval_preview,
     record_execution_approval,
     register_execution_approval_challenge,
+    create_simulation_account,
+    list_simulation_accounts,
 )
-from app.services.supabase_data import DataServiceError
+from app.services.supabase_data import DataConflictError, DataServiceError
 
 router = APIRouter(prefix="/api/execution", tags=["execution"])
 
 EXECUTION_FEATURE = "live_trade_execution"
+SIMULATION_FEATURE = "paper_trade_simulation"
 
 
 def _require_execution_entitlement(user: UserResponse, access_token: str | None) -> None:
@@ -57,6 +62,82 @@ def _require_execution_entitlement(user: UserResponse, access_token: str | None)
             detail="Live execution is available only on the Premium plan.",
         )
 
+
+
+
+def _require_simulation_entitlement(user: UserResponse, access_token: str | None) -> None:
+    """Simulation uses a distinct server-side grant; it never implies live access."""
+    if not access_token:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    try:
+        require_feature(access_token, user.id, SIMULATION_FEATURE)
+    except FeatureNotEntitledError as exc:
+        raise HTTPException(
+            status_code=403,
+            detail="Paper-trade simulation is not enabled for this account.",
+        ) from exc
+    except DataServiceError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Simulation authorization could not be verified.",
+        ) from exc
+
+
+@router.get("/simulation/accounts", response_model=list[SimulationAccount])
+async def get_simulation_accounts(
+    user: Annotated[UserResponse, Depends(get_current_user)],
+    access_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> list[SimulationAccount]:
+    _require_simulation_entitlement(user, access_token)
+    try:
+        return [SimulationAccount.model_validate(row) for row in list_simulation_accounts(user_id=UUID(user.id))]
+    except DataServiceError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Simulation accounts could not be loaded.",
+        ) from exc
+
+
+@router.post(
+    "/simulation/accounts",
+    response_model=SimulationAccount,
+    status_code=201,
+)
+async def post_simulation_account(
+    payload: SimulationAccountCreate,
+    user: Annotated[UserResponse, Depends(get_current_user)],
+    _: Annotated[None, Depends(_require_csrf)],
+    access_token: Annotated[str | None, Cookie(alias=SESSION_COOKIE)] = None,
+) -> SimulationAccount:
+    """Create a virtual account only from an explicit user-entered starting balance."""
+    _require_simulation_entitlement(user, access_token)
+    try:
+        receipt = create_simulation_account(
+            user_id=UUID(user.id),
+            currency=payload.currency,
+            initial_equity=format(payload.initial_equity, "f"),
+        )
+        return SimulationAccount.model_validate({
+            "account_id": str(receipt.account_id),
+            "currency": receipt.currency,
+            "initial_equity": receipt.initial_equity,
+            "cash_balance": receipt.cash_balance,
+            "current_equity": receipt.current_equity,
+            "account_version": receipt.account_version,
+            "status": receipt.status,
+            "created_at": receipt.created_at,
+            "updated_at": receipt.updated_at,
+        })
+    except DataConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="A simulation account with this currency already exists with different initialization details.",
+        ) from exc
+    except DataServiceError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Simulation account storage is temporarily unavailable.",
+        ) from exc
 
 @router.post("/order", response_model=ExecutionResult)
 async def submit_execution(

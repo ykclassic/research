@@ -20,6 +20,14 @@ MIGRATION_PATH = (
 )
 DATABASE_URL = os.getenv("EXECUTION_TEST_DATABASE_URL")
 
+SIMULATION_MIGRATION_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "supabase"
+    / "migrations"
+    / "20261219220000_execution_simulation_accounts.sql"
+)
+
+
 
 @pytest.fixture(scope="session", autouse=True)
 def migrated_postgres() -> None:
@@ -35,6 +43,7 @@ def migrated_postgres() -> None:
         connection.execute("CREATE SCHEMA extensions")
         connection.execute("GRANT CREATE ON SCHEMA extensions TO PUBLIC, anon, authenticated, service_role")
         connection.execute(MIGRATION_PATH.read_text(encoding="utf-8"))
+        connection.execute(SIMULATION_MIGRATION_PATH.read_text(encoding="utf-8"))
 
 
 @pytest.fixture
@@ -1154,3 +1163,83 @@ def test_migration_removes_preexisting_extensions_create_grants(db) -> None:
         db.execute("select has_schema_privilege(%s, 'extensions', 'CREATE')", (role,)).fetchone()[0] is False
         for role in ("anon", "authenticated", "service_role")
     )
+
+def test_simulation_account_creation_is_idempotent_for_same_owner_currency_and_equity(db) -> None:
+    user_id = _new_user(db)
+    account_id, created = db.execute(
+        "select account_id, created from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    ).fetchone()
+    again_id, created_again = db.execute(
+        "select account_id, created from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    ).fetchone()
+    assert account_id == again_id
+    assert created is True
+    assert created_again is False
+    assert db.execute(
+        "select count(*) from public.simulation_accounts where user_id=%s",
+        (user_id,),
+    ).fetchone()[0] == 1
+
+
+def test_simulation_account_rejects_changed_initial_equity_and_invalid_currency(db) -> None:
+    user_id = _new_user(db)
+    db.execute(
+        "select * from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    )
+    with pytest.raises(psycopg.Error, match="different initial equity"):
+        with db.transaction():
+            db.execute(
+                "select * from public.create_simulation_account(%s, 'USD', 20000)",
+                (user_id,),
+            )
+    with pytest.raises(psycopg.Error, match="parameters are invalid"):
+        with db.transaction():
+            db.execute(
+                "select * from public.create_simulation_account(%s, 'usd', 10000)",
+                (user_id,),
+            )
+
+
+def test_simulation_accounts_are_owner_scoped_by_rpc(db) -> None:
+    user_id = _new_user(db)
+    foreign_id = _new_user(db)
+    db.execute(
+        "select * from public.create_simulation_account(%s, 'USD', 10000)",
+        (user_id,),
+    )
+    assert db.execute(
+        "select count(*) from public.get_simulation_accounts(%s)",
+        (user_id,),
+    ).fetchone()[0] == 1
+    assert db.execute(
+        "select count(*) from public.get_simulation_accounts(%s)",
+        (foreign_id,),
+    ).fetchone()[0] == 0
+
+
+def test_simulation_account_table_and_rpcs_are_not_available_to_browser_roles(db) -> None:
+    assert db.execute(
+        "select relrowsecurity from pg_class where oid='public.simulation_accounts'::regclass"
+    ).fetchone()[0] is True
+    for role in ("anon", "authenticated", "service_role"):
+        assert db.execute(
+            "select has_table_privilege(%s, 'public.simulation_accounts', 'SELECT')",
+            (role,),
+        ).fetchone()[0] is False
+        assert db.execute(
+            "select has_table_privilege(%s, 'public.simulation_accounts', 'INSERT')",
+            (role,),
+        ).fetchone()[0] is False
+    assert db.execute(
+        "select has_function_privilege('anon', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute'), "
+        "has_function_privilege('authenticated', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute'), "
+        "has_function_privilege('service_role', 'public.create_simulation_account(uuid,text,numeric)'::regprocedure, 'execute')"
+    ).fetchone() == (False, False, True)
+    assert db.execute(
+        "select has_function_privilege('anon', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute'), "
+        "has_function_privilege('authenticated', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute'), "
+        "has_function_privilege('service_role', 'public.get_simulation_accounts(uuid)'::regprocedure, 'execute')"
+    ).fetchone() == (False, False, True)
