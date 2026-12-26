@@ -6,10 +6,15 @@ on:
       - main
       - "hotfix/**"
       - "hotfix-*"
+      - "feat/pf-*"
   pull_request:
     branches:
       - main
+      - "feat/pf-*"
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:

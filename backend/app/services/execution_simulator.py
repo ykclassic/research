@@ -1,14 +1,16 @@
 """Deterministic exchange simulator for execution lifecycle development.
 
 This module is isolated from the live execution route. It has no network client,
-exchange credentials, or live-capable adapter. It models idempotency, ambiguous
-submission outcomes, and reconciliation before a real provider adapter exists.
+exchange credentials, or live-capable adapter. Its in-memory ledger is a test
+harness, not durable execution persistence.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
 from hashlib import sha256
+import json
+import math
 from typing import Mapping
 
 
@@ -52,8 +54,11 @@ class SimulatedOrder:
             raise ValueError("Order and idempotency identifiers are required.")
         if not self.symbol.strip() or self.side not in {"BUY", "SELL"}:
             raise ValueError("A symbol and BUY/SELL side are required.")
-        if self.quantity <= 0 or self.limit_price <= 0:
-            raise ValueError("Quantity and limit price must be positive.")
+        if (
+            not _is_finite_positive(self.quantity)
+            or not _is_finite_positive(self.limit_price)
+        ):
+            raise ValueError("Quantity and limit price must be finite positive numbers.")
 
 
 @dataclass(frozen=True)
@@ -77,6 +82,42 @@ class SimulationReceipt:
     reason_code: str | None = None
 
 
+def _is_finite_positive(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value) and value > 0
+    except (OverflowError, TypeError, ValueError):
+        return False
+
+
+def _order_fingerprint(order: SimulatedOrder) -> str:
+    # JSON array encoding avoids delimiter-collision ambiguity when string
+    # fields contain separator characters such as "|".
+    canonical = json.dumps(
+        [
+            order.client_order_id,
+            order.symbol,
+            order.side,
+            format(order.quantity, ".17g"),
+            format(order.limit_price, ".17g"),
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _receipt_from_state(state: SimulatedOrderState) -> SimulationReceipt:
+    return SimulationReceipt(
+        state.status,
+        state.client_order_id,
+        state.provider_order_id,
+        state.filled_quantity,
+        state.average_fill_price,
+    )
+
+
 class SimulatedExchangeAdapter:
     """In-memory venue with deterministic outcomes and client-ID lookup."""
 
@@ -85,6 +126,8 @@ class SimulatedExchangeAdapter:
         outcomes: Mapping[str, SimulatedOutcome] | None = None,
         fill_price: float | None = None,
     ) -> None:
+        if fill_price is not None and not _is_finite_positive(fill_price):
+            raise ValueError("Fill price must be a finite positive number.")
         self._outcomes = dict(outcomes or {})
         self._fill_price = fill_price
         self._orders: dict[str, SimulatedOrderState] = {}
@@ -120,6 +163,7 @@ class SimulatedExchangeAdapter:
             )
             raise SubmissionOutcomeUnknown("SIMULATED_SUBMISSION_OUTCOME_UNKNOWN")
 
+        fill_price = self._fill_price if self._fill_price is not None else order.limit_price
         if outcome == SimulatedOutcome.ACCEPTED:
             state = SimulatedOrderState(
                 order.client_order_id, provider_id, "ACCEPTED",
@@ -128,14 +172,12 @@ class SimulatedExchangeAdapter:
         elif outcome == SimulatedOutcome.PARTIAL_FILL:
             state = SimulatedOrderState(
                 order.client_order_id, provider_id, "PARTIALLY_FILLED",
-                order.quantity, order.quantity / 2.0,
-                self._fill_price or order.limit_price, outcome.value,
+                order.quantity, order.quantity / 2.0, fill_price, outcome.value,
             )
         else:
             state = SimulatedOrderState(
                 order.client_order_id, provider_id, "FILLED",
-                order.quantity, order.quantity,
-                self._fill_price or order.limit_price, outcome.value,
+                order.quantity, order.quantity, fill_price, outcome.value,
             )
         self._orders[order.client_order_id] = state
         return state
@@ -146,10 +188,11 @@ class SimulatedExchangeAdapter:
 
 
 class SimulatedExecutionOrchestrator:
-    """Approval-gated simulator with idempotency semantics.
+    """Approval-gated simulator with in-memory idempotency semantics.
 
-    The in-memory ledger is for deterministic tests only; it is not production
-    persistence. The production order endpoint remains fail-closed.
+    The booleans are deliberately limited to this unit-test harness. They are
+    NOT a substitute for loading a persisted owner-bound approval and running
+    authoritative risk revalidation in an application workflow.
     """
 
     def __init__(self, adapter: SimulatedExchangeAdapter) -> None:
@@ -164,22 +207,20 @@ class SimulatedExecutionOrchestrator:
         risk_revalidated: bool,
         mode: str = "SIMULATION",
     ) -> SimulationReceipt:
-        fingerprint = sha256(
-            "|".join((
-                order.client_order_id, order.symbol, order.side,
-                format(order.quantity, ".12g"), format(order.limit_price, ".12g"),
-            )).encode("utf-8")
-        ).hexdigest()
-        prior = self._idempotency.get(order.idempotency_key)
-        if prior:
-            if prior[0] != fingerprint:
-                raise SimulationError("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ORDER")
-            return prior[1]
+        # Enforce the mode boundary before consulting the simulation ledger.
+        # A prior simulated fill must never be returned as a LIVE-mode result.
         if mode != "SIMULATION":
             return SimulationReceipt(
                 "BLOCKED", order.client_order_id, None, 0.0, None,
                 "LIVE_SUBMISSION_DISABLED",
             )
+
+        fingerprint = _order_fingerprint(order)
+        prior = self._idempotency.get(order.idempotency_key)
+        if prior:
+            if prior[0] != fingerprint:
+                raise SimulationError("IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_ORDER")
+            return prior[1]
         if not approval_valid:
             return SimulationReceipt(
                 "BLOCKED", order.client_order_id, None, 0.0, None,
@@ -211,10 +252,7 @@ class SimulatedExecutionOrchestrator:
                 "NOT_SUBMITTED", order.client_order_id, None, 0.0, None, code,
             )
         else:
-            receipt = SimulationReceipt(
-                state.status, state.client_order_id, state.provider_order_id,
-                state.filled_quantity, state.average_fill_price,
-            )
+            receipt = _receipt_from_state(state)
         self._idempotency[order.idempotency_key] = (fingerprint, receipt)
         return receipt
 
@@ -223,15 +261,20 @@ class SimulatedExecutionOrchestrator:
         prior = self._idempotency.get(order.idempotency_key)
         if prior is None:
             raise SimulationError("NO_PRIOR_SUBMISSION_TO_RECONCILE")
+        if prior[0] != _order_fingerprint(order):
+            raise SimulationError("RECONCILIATION_ORDER_DOES_NOT_MATCH_SUBMISSION")
+
         state = self.adapter.lookup_by_client_order_id(order.client_order_id)
         if state is None:
-            return SimulationReceipt(
+            # Persist the unresolved state so idempotent retries cannot return
+            # an earlier optimistic receipt or silently resubmit the order.
+            receipt = SimulationReceipt(
                 "UNKNOWN_RECONCILIATION_REQUIRED", order.client_order_id,
                 None, 0.0, None, "PROVIDER_ORDER_NOT_YET_VISIBLE",
             )
-        receipt = SimulationReceipt(
-            state.status, state.client_order_id, state.provider_order_id,
-            state.filled_quantity, state.average_fill_price,
-        )
+            self._idempotency[order.idempotency_key] = (prior[0], receipt)
+            return receipt
+
+        receipt = _receipt_from_state(state)
         self._idempotency[order.idempotency_key] = (prior[0], receipt)
         return receipt
